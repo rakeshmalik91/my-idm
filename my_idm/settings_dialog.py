@@ -978,13 +978,33 @@ class SettingsDialog(QDialog):
         except Exception as exc:
             log.warning("Failed to save preferences dialog size to DB: %s", exc)
 
+    def _clear_animepahe_download_fields(self):
+        """Clear transient 'Download Anime by URL' fields so they are never retained across opens."""
+        for attr in ("_animepahe_url_edit", "_animepahe_title_edit", "_animepahe_episodes_edit"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                w.clear()
+        for attr in ("_animepahe_quality_combo", "_animepahe_lang_combo"):
+            w = getattr(self, attr, None)
+            if w is not None and w.count() > 0:
+                w.setCurrentIndex(0)
+        cfg = getattr(self, "_external_tools_cfg", None)
+        if cfg is not None:
+            cfg.animepahe_last_url = ""
+            cfg.animepahe_last_title = ""
+            cfg.animepahe_last_episodes = ""
+            cfg.animepahe_last_quality = "Auto"
+            cfg.animepahe_last_lang = "Auto"
+
     def done(self, result: int):
         self._clear_search_highlights()
+        self._clear_animepahe_download_fields()
         self._save_size_to_db()
         super().done(result)
 
     def closeEvent(self, event):
         self._clear_search_highlights()
+        self._clear_animepahe_download_fields()
         self._save_size_to_db()
         worker = getattr(self, "_probe_worker", None)
         if worker is not None and worker.is_alive():
@@ -4433,11 +4453,6 @@ class SettingsDialog(QDialog):
             episodes = ', '.join(cleaned_parts)
 
         self._external_tools_cfg.animepahe_repo_path = self._animepahe_repo_edit.text().strip()
-        self._external_tools_cfg.animepahe_last_url = url or ""
-        self._external_tools_cfg.animepahe_last_title = title
-        self._external_tools_cfg.animepahe_last_episodes = episodes
-        self._external_tools_cfg.animepahe_last_quality = self._animepahe_quality_combo.currentText()
-        self._external_tools_cfg.animepahe_last_lang = self._animepahe_lang_combo.currentText()
         self._external_tools_cfg.save()
 
         repo = self._external_tools_cfg.get_effective_repo_path()
@@ -5258,11 +5273,11 @@ class SettingsDialog(QDialog):
         self._external_tools_cfg.animepahe_launch_on_startup = self._animepahe_startup_cb.isChecked()
         self._external_tools_cfg.animepahe_periodic_run = self._animepahe_periodic_cb.isChecked()
         self._external_tools_cfg.animepahe_interval_hours = self._animepahe_interval_spin.value()
-        self._external_tools_cfg.animepahe_last_url = self._animepahe_url_edit.text().strip()
-        self._external_tools_cfg.animepahe_last_title = self._animepahe_title_edit.text().strip()
-        self._external_tools_cfg.animepahe_last_episodes = self._animepahe_episodes_edit.text().strip()
-        self._external_tools_cfg.animepahe_last_quality = self._animepahe_quality_combo.currentText()
-        self._external_tools_cfg.animepahe_last_lang = self._animepahe_lang_combo.currentText()
+        self._external_tools_cfg.animepahe_last_url = ""
+        self._external_tools_cfg.animepahe_last_title = ""
+        self._external_tools_cfg.animepahe_last_episodes = ""
+        self._external_tools_cfg.animepahe_last_quality = "Auto"
+        self._external_tools_cfg.animepahe_last_lang = "Auto"
 
         # YouTube / yt-dlp settings (Phase 6)
         if hasattr(self, "_yt_enabled_cb"):

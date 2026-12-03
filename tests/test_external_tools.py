@@ -900,7 +900,11 @@ class TestSettingsDialogAnimePaheEnhancements(unittest.TestCase):
             title="Custom Anime Folder",
         )
         self.assertTrue(dialog.animepahe_download_started)
-        self.assertEqual(dialog._external_tools_cfg.animepahe_last_title, "Custom Anime Folder")
+        # Transient download fields must be cleared when dialog closes and never persisted
+        self.assertEqual(dialog._animepahe_url_edit.text(), "")
+        self.assertEqual(dialog._animepahe_title_edit.text(), "")
+        self.assertEqual(dialog._animepahe_episodes_edit.text(), "")
+        self.assertEqual(dialog._external_tools_cfg.animepahe_last_title, "")
 
     def test_settings_dialog_animepahe_title_only_download(self):
         mock_mgr = MagicMock()
@@ -913,17 +917,61 @@ class TestSettingsDialogAnimePaheEnhancements(unittest.TestCase):
         dialog._animepahe_url_edit.setText("")
         dialog._animepahe_title_edit.setText("Sousou no Frieren")
         dialog._animepahe_episodes_edit.setText("")
+        dialog._animepahe_quality_combo.setCurrentText("720p")
+        dialog._animepahe_lang_combo.setCurrentText("Dub (en)")
 
         dialog._on_download_animepahe_url()
         mock_mgr.start_animepahe_scraper.assert_called_once_with(
             url=None,
             episodes=None,
-            quality=None,
-            lang=None,
+            quality="720p",
+            lang="en",
             title="Sousou no Frieren",
         )
         self.assertTrue(dialog.animepahe_download_started)
-        self.assertEqual(dialog._external_tools_cfg.animepahe_last_title, "Sousou no Frieren")
+        self.assertEqual(dialog._animepahe_title_edit.text(), "")
+        self.assertEqual(dialog._animepahe_quality_combo.currentText(), "Auto")
+        self.assertEqual(dialog._animepahe_lang_combo.currentText(), "Auto")
+        self.assertEqual(dialog._external_tools_cfg.animepahe_last_title, "")
+        self.assertEqual(dialog._external_tools_cfg.animepahe_last_quality, "Auto")
+        self.assertEqual(dialog._external_tools_cfg.animepahe_last_lang, "Auto")
+
+    def test_animepahe_download_fields_cleared_on_close_and_never_persisted(self):
+        """Transient Download Anime by URL fields clear on close/save and never persist in QSettings."""
+        import tempfile
+        from PySide6.QtCore import QSettings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = QSettings(str(Path(tmp) / "test.ini"), QSettings.Format.IniFormat)
+            cfg = ExternalToolsConfig(
+                animepahe_repo_path=str(self.repo_dir),
+                animepahe_last_url="https://animepahe.ru/anime/4380",
+                animepahe_last_title="Frieren",
+                animepahe_last_episodes="1-12",
+                animepahe_last_quality="720p",
+                animepahe_last_lang="Dub (en)",
+            )
+            cfg.save(ini)
+            loaded = ExternalToolsConfig.load(ini)
+            self.assertEqual(loaded.animepahe_last_url, "")
+            self.assertEqual(loaded.animepahe_last_title, "")
+            self.assertEqual(loaded.animepahe_last_episodes, "")
+            self.assertEqual(loaded.animepahe_last_quality, "Auto")
+            self.assertEqual(loaded.animepahe_last_lang, "Auto")
+
+        dialog = self._make_dialog(ExternalToolsConfig(animepahe_repo_path=str(self.repo_dir)), initial_tab=5)
+        dialog._animepahe_url_edit.setText("https://animepahe.ru/anime/4380")
+        dialog._animepahe_title_edit.setText("Frieren")
+        dialog._animepahe_episodes_edit.setText("1-12")
+        dialog._animepahe_quality_combo.setCurrentText("720p")
+        dialog._animepahe_lang_combo.setCurrentText("Dub (en)")
+        dialog.close()
+
+        self.assertEqual(dialog._animepahe_url_edit.text(), "")
+        self.assertEqual(dialog._animepahe_title_edit.text(), "")
+        self.assertEqual(dialog._animepahe_episodes_edit.text(), "")
+        self.assertEqual(dialog._animepahe_quality_combo.currentText(), "Auto")
+        self.assertEqual(dialog._animepahe_lang_combo.currentText(), "Auto")
 
     def test_external_tools_config_periodic_settings(self):
         """ExternalToolsConfig supports periodic scraper run toggle and interval."""

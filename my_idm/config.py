@@ -832,12 +832,15 @@ class ExternalToolsConfig:
         settings.setValue("animepahe_periodic_run", self.animepahe_periodic_run)
         settings.setValue("animepahe_interval_hours", self.animepahe_interval_hours)
         settings.setValue("animepahe_last_run_at", float(self.animepahe_last_run_at or 0.0))
-        # Don't persist last URL, title, and episode range - only for current session
-        # settings.setValue("animepahe_last_url", self.animepahe_last_url)
-        # settings.setValue("animepahe_last_title", self.animepahe_last_title)
-        # settings.setValue("animepahe_last_episodes", self.animepahe_last_episodes)
-        settings.setValue("animepahe_last_quality", self.animepahe_last_quality)
-        settings.setValue("animepahe_last_lang", self.animepahe_last_lang)
+        # Never persist transient "Download Anime by URL" form fields across sessions.
+        for _transient_key in (
+            "animepahe_last_url",
+            "animepahe_last_title",
+            "animepahe_last_episodes",
+            "animepahe_last_quality",
+            "animepahe_last_lang",
+        ):
+            settings.remove(_transient_key)
         settings.setValue("ytdlp_enabled", self.ytdlp_enabled)
         settings.setValue("ytdlp_path", self.ytdlp_path)
         settings.setValue("ytdlp_ffmpeg_path", self.ytdlp_ffmpeg_path)
@@ -865,15 +868,12 @@ class ExternalToolsConfig:
         animepahe_periodic_run = settings.value("animepahe_periodic_run", False, type=bool)
         animepahe_interval_hours = settings.value("animepahe_interval_hours", 6, type=int)
         animepahe_last_run_at = _coerce_epoch(settings.value("animepahe_last_run_at", 0.0))
-        # Don't persist last URL, title, and episode range - only for current session
-        # animepahe_last_url = settings.value("animepahe_last_url", "", type=str)
-        # animepahe_last_title = settings.value("animepahe_last_title", "", type=str)
-        # animepahe_last_episodes = settings.value("animepahe_last_episodes", "", type=str)
+        # Transient "Download Anime by URL" form fields are never persisted.
         animepahe_last_url = ""
         animepahe_last_title = ""
         animepahe_last_episodes = ""
-        animepahe_last_quality = settings.value("animepahe_last_quality", "Auto", type=str)
-        animepahe_last_lang = settings.value("animepahe_last_lang", "Auto", type=str)
+        animepahe_last_quality = "Auto"
+        animepahe_last_lang = "Auto"
         ytdlp_enabled = settings.value("ytdlp_enabled", True, type=bool)
         ytdlp_path = settings.value("ytdlp_path", "", type=str)
         ytdlp_ffmpeg_path = settings.value("ytdlp_ffmpeg_path", "", type=str)
