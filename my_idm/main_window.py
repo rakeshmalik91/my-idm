@@ -646,6 +646,27 @@ class _RightClickGuard(QObject):
         return super().eventFilter(watched, event)
 
 
+class _DisabledCaptureActionGuard(QObject):
+    """Show an alert when the user left-clicks a disabled lock-key-controlled tray item."""
+
+    def __init__(self, menu: QMenu, on_clicked):
+        super().__init__(menu)
+        self._menu = menu
+        self._on_clicked = on_clicked
+
+    def eventFilter(self, watched, event):
+        if (
+            watched is self._menu
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            action = self._menu.actionAt(event.position().toPoint())
+            if action is not None and not action.isEnabled() and self._on_clicked(action):
+                self._menu.close()
+                return True
+        return super().eventFilter(watched, event)
+
+
 class DownloadsTableView(QTableView):
     """The downloads table, with presses on section header rows kept out of the selection.
 
@@ -686,6 +707,7 @@ class MainWindow(QMainWindow):
     """The main My-IDM window."""
 
     _sig_show_tray_notification = Signal(str, str, int)
+    _capture_state_changed = Signal(bool, bool)
 
     def __init__(
         self,
@@ -1926,6 +1948,10 @@ class MainWindow(QMainWindow):
         # Restart and Exit, so a mis-landed right-click used to shut My-IDM down.
         self._tray_right_click_guard = _RightClickGuard(tray_menu)
         tray_menu.installEventFilter(self._tray_right_click_guard)
+        self._tray_disabled_capture_guard = _DisabledCaptureActionGuard(
+            tray_menu, self._on_disabled_tray_capture_clicked
+        )
+        tray_menu.installEventFilter(self._tray_disabled_capture_guard)
         self._tray_icon.activated.connect(self._on_tray_activated)
         self._tray_icon.messageClicked.connect(self._on_tray_message_clicked)
 
@@ -2074,28 +2100,87 @@ class MainWindow(QMainWindow):
 
         self._sync_capture_actions()
 
+    _TRAY_CAPTURE_DEFAULT_TOOLTIPS = {
+        BINDING_CAPTURE: (
+            "Turn download capture on or off. The browser is told within its poll interval; "
+            "the same toggle is bound to your global hotkey."
+        ),
+        BINDING_CLIPBOARD: (
+            "Automatically add downloads when you copy one or more URLs. "
+            "Only text where every line is a link is captured."
+        ),
+    }
+
     def _sync_capture_actions(self):
         """Mirror the real capture state onto the tray checkboxes.
 
         Called after anything that can change the state, including the hotkey, so the menu can
         never disagree with what capture is actually doing.
+
+        When a lock-key hotkey is actively registered for a capture, the tray item is disabled
+        because the lock key's LED is the switch and clicking the menu item would be reverted by
+        ``_sync_captures_to_lock_keys``.
         """
         self._refresh_tray_capture_labels()
-        for action, checked in (
+        hotkey = getattr(self, "_hotkey", None)
+        for binding, action, checked in (
             (
+                BINDING_CAPTURE,
                 getattr(self, "_tray_act_capture", None),
                 bool(self._manager.browser_config.intercept_all),
             ),
             (
+                BINDING_CLIPBOARD,
                 getattr(self, "_tray_act_clipboard", None),
                 bool(self._manager.general_config.clipboard_monitor_enabled),
             ),
         ):
-            if action is None or action.isChecked() == checked:
+            if action is None:
+                continue
+            controlled_by_key = hotkey is not None and hotkey.is_binding_registered(binding)
+            action.setEnabled(not controlled_by_key)
+            if controlled_by_key:
+                _label, sequence = self._capture_setting_for(binding)
+                key_label = LOCK_KEY_LABELS.get(
+                    canonical_lock_key(sequence) or sequence or "",
+                    sequence or "the lock key",
+                )
+                action.setToolTip(
+                    f"Controlled by {key_label}. Press {key_label} on your keyboard to toggle."
+                )
+            else:
+                action.setToolTip(self._TRAY_CAPTURE_DEFAULT_TOOLTIPS.get(binding, ""))
+            if action.isChecked() == checked:
                 continue
             was_blocked = action.blockSignals(True)
             action.setChecked(checked)
             action.blockSignals(was_blocked)
+        self._capture_state_changed.emit(
+            bool(self._manager.browser_config.intercept_all),
+            bool(self._manager.general_config.clipboard_monitor_enabled),
+        )
+
+    def _on_disabled_tray_capture_clicked(self, action: QAction) -> bool:
+        """Alert the user when they click a tray capture item controlled by a lock key."""
+        if action is getattr(self, "_tray_act_capture", None):
+            binding = BINDING_CAPTURE
+        elif action is getattr(self, "_tray_act_clipboard", None):
+            binding = BINDING_CLIPBOARD
+        else:
+            return False
+        label, sequence = self._capture_setting_for(binding)
+        key_label = LOCK_KEY_LABELS.get(
+            canonical_lock_key(sequence) or sequence or "",
+            sequence or "the lock key",
+        )
+        QMessageBox.information(
+            self if self.isVisible() else None,
+            "Controlled by Global Hotkey",
+            f"{label} is currently controlled by {key_label}.\n\n"
+            f"Press {key_label} on your keyboard to turn it on or off, "
+            "or disable the global hotkey in Preferences.",
+        )
+        return True
 
     #: Base text of the two capture rows, kept apart from the hotkey suffix so the label can be
     #: rebuilt from scratch instead of appended to once per sync.
@@ -4331,7 +4416,12 @@ class MainWindow(QMainWindow):
             parent=self,
             initial_tab=initial_tab,
         )
-        if dlg.exec() == SettingsDialog.DialogCode.Accepted:
+        self._capture_state_changed.connect(dlg.sync_capture_states)
+        try:
+            accepted = dlg.exec() == SettingsDialog.DialogCode.Accepted
+        finally:
+            self._capture_state_changed.disconnect(dlg.sync_capture_states)
+        if accepted:
             self._manager.set_general_config(dlg.general_config)
             self._manager.set_torrent_config(dlg.torrent_config)
             self._manager.set_network_config(dlg.network_config)

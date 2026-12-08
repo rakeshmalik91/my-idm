@@ -2172,6 +2172,66 @@ class TestCaptureIntegration(_MainWindowTestCase):
         assert self.manager.general_config.clipboard_monitor_enabled is False
         assert self.win._clipboard_monitor.is_active is False
 
+    def test_tray_capture_items_disabled_while_lock_key_registered(self):
+        """A tray capture row controlled by a registered lock key cannot be clicked."""
+        self.use_fake_user32()
+        capture, clipboard = self._tray_rows()
+        cfg = self.manager.general_config
+
+        cfg.capture_hotkey_enabled = True
+        cfg.capture_hotkey_sequence = "ScrollLock"
+        cfg.clipboard_hotkey_enabled = False
+        self.manager.general_config_changed.emit(cfg)
+
+        assert capture.isEnabled() is False
+        assert "Scroll Lock" in capture.toolTip()
+        assert clipboard.isEnabled() is True
+
+        cfg.capture_hotkey_enabled = False
+        self.manager.general_config_changed.emit(cfg)
+        assert capture.isEnabled() is True
+
+    def test_tray_capture_item_stays_enabled_when_hotkey_registration_fails(self):
+        """If the lock key could not be claimed, the user must still be able to use the tray."""
+        self.use_fake_user32(register_ok=False)
+        ctypes.set_last_error(ERROR_HOTKEY_ALREADY_REGISTERED)
+        capture, _clipboard = self._tray_rows()
+        cfg = self.manager.general_config
+        cfg.capture_hotkey_enabled = True
+        self.manager.general_config_changed.emit(cfg)
+
+        assert capture.isEnabled() is True
+
+    def test_clicking_disabled_tray_capture_item_shows_alert(self):
+        """Left-clicking a lock-key-disabled tray item must explain why it's disabled."""
+        from PySide6.QtCore import QEvent, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+
+        self.use_fake_user32()
+        capture, _clipboard = self._tray_rows()
+        cfg = self.manager.general_config
+        cfg.capture_hotkey_enabled = True
+        cfg.capture_hotkey_sequence = "ScrollLock"
+        self.manager.general_config_changed.emit(cfg)
+
+        menu = self.win._tray_icon.contextMenu()
+        menu.ensurePolished()
+        menu.resize(menu.sizeHint())
+        pos = QPointF(menu.actionGeometry(capture).center())
+        ev = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            pos,
+            pos,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        with patch("my_idm.main_window.QMessageBox.information") as info_mock:
+            handled = self.win._tray_disabled_capture_guard.eventFilter(menu, ev)
+        assert handled is True
+        info_mock.assert_called_once()
+        assert "Scroll Lock" in info_mock.call_args[0][2]
+
     def test_closing_releases_the_hotkeys(self):
         # A hotkey left registered outlives the process: Windows keeps the chord claimed and
         # the next launch cannot take it, with no way for the user to tell why.

@@ -699,6 +699,32 @@ class SettingsDialog(QDialog):
             self._search_input.setFocus()
             self._search_input.selectAll()
 
+    def _locked_capture_alert(self, chooser: QComboBox, controls: str) -> None:
+        """Explain why a disabled capture checkbox cannot be clicked."""
+        data = chooser.currentData() if chooser is not None else None
+        key_label = LOCK_KEY_LABELS.get(data or "", data or "the lock key")
+        QMessageBox.information(
+            self,
+            "Controlled by Global Hotkey",
+            f"{controls} is currently controlled by {key_label}.\n\n"
+            f"Press {key_label} on your keyboard to turn it on or off, "
+            f"or uncheck 'Use a key to control {controls.lower()}' below.",
+        )
+
+    def sync_capture_states(self, intercept_all: bool, clipboard_enabled: bool) -> None:
+        """Keep the capture checkboxes in sync when a lock key toggles them while open."""
+        self._browser_cfg.intercept_all = bool(intercept_all)
+        if hasattr(self, "_browser_intercept_cb"):
+            was_blocked = self._browser_intercept_cb.blockSignals(True)
+            self._browser_intercept_cb.setChecked(bool(intercept_all))
+            self._browser_intercept_cb.blockSignals(was_blocked)
+        self._general_cfg.clipboard_monitor_enabled = bool(clipboard_enabled)
+        if hasattr(self, "_clipboard_monitor_cb"):
+            was_blocked = self._clipboard_monitor_cb.blockSignals(True)
+            self._clipboard_monitor_cb.setChecked(bool(clipboard_enabled))
+            self._clipboard_monitor_cb.blockSignals(was_blocked)
+            self._on_clipboard_monitor_toggled(bool(clipboard_enabled))
+
     def eventFilter(self, watched: QObject, event: Any) -> bool:
         if (
             hasattr(self, "_search_input")
@@ -709,6 +735,27 @@ class SettingsDialog(QDialog):
                 if self._search_input.text():
                     self._search_input.clear()
                     return True
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and hasattr(event, "button")
+            and event.button() == Qt.MouseButton.LeftButton
+            and isinstance(watched, QWidget)
+        ):
+            child = watched.childAt(event.position().toPoint())
+            if (
+                hasattr(self, "_browser_intercept_cb")
+                and child is self._browser_intercept_cb
+                and not self._browser_intercept_cb.isEnabled()
+            ):
+                self._locked_capture_alert(self._capture_hotkey_edit, "Download capture")
+                return True
+            if (
+                hasattr(self, "_clipboard_monitor_cb")
+                and child is self._clipboard_monitor_cb
+                and not self._clipboard_monitor_cb.isEnabled()
+            ):
+                self._locked_capture_alert(self._clipboard_hotkey_edit, "Clipboard capture")
+                return True
         return super().eventFilter(watched, event)
 
     @staticmethod
@@ -1808,6 +1855,7 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(14, 16, 14, 14)
 
         clip_group = QGroupBox("Clipboard Monitoring && Filtering")
+        clip_group.installEventFilter(self)
         clip_layout = QVBoxLayout(clip_group)
         clip_layout.setSpacing(12)
 
@@ -3758,6 +3806,7 @@ class SettingsDialog(QDialog):
 
         # 1. Server Configuration Group
         server_group = QGroupBox("Local Extension Loopback Server")
+        server_group.installEventFilter(self)
         server_layout = QVBoxLayout(server_group)
         server_layout.setSpacing(10)
 
@@ -4838,8 +4887,50 @@ class SettingsDialog(QDialog):
         """
         self._browser_skip_unknown_size_cb.setEnabled(value > 0)
 
+    def _sync_capture_checkbox_lock_state(self, chooser: QComboBox, checked: bool) -> None:
+        """Disable the capture checkbox while a lock-key hotkey drives it.
+
+        When a lock-key hotkey is enabled, the key's LED is the switch and
+        ``_sync_captures_to_lock_keys`` overwrites the setting to match the key on save.
+        Disabling the checkbox prevents a click that would be silently reverted.
+        """
+        if chooser is getattr(self, "_capture_hotkey_edit", None):
+            target_cb = getattr(self, "_browser_intercept_cb", None)
+            controls = "download capture"
+            default_tip = (
+                "When off, My-IDM declines every capture from the browser: automatic interception "
+                "is cancelled and a right-click capture is declined too. Same switch as the "
+                "🎯 Download Capture tray item and the global hotkey."
+            )
+        elif chooser is getattr(self, "_clipboard_hotkey_edit", None):
+            target_cb = getattr(self, "_clipboard_monitor_cb", None)
+            controls = "clipboard capture"
+            default_tip = (
+                "Watches the clipboard and adds any text whose every line is a link. "
+                "Copying a single URL anywhere in My-IDM is ignored, so this never re-adds a "
+                "download you just copied out of the list.\n"
+                "Off by default: reading the clipboard without being asked is not something to "
+                "switch on behind a user's back."
+            )
+        else:
+            return
+        if target_cb is None:
+            return
+        target_cb.setEnabled(not checked)
+        if checked:
+            data = chooser.currentData()
+            key_label = LOCK_KEY_LABELS.get(data or "", data or "the lock key")
+            target_cb.setToolTip(
+                f"Controlled by {key_label} while the global hotkey is enabled. "
+                f"Press {key_label} on your keyboard to toggle, or uncheck "
+                f"'Use a key to control {controls}' below."
+            )
+        else:
+            target_cb.setToolTip(default_tip)
+
     def _on_capture_hotkey_toggled(self, chooser: QComboBox, checked: bool):
         chooser.setEnabled(checked)
+        self._sync_capture_checkbox_lock_state(chooser, checked)
         if checked:
             self._update_capture_hotkey_row(chooser)
 
@@ -4881,6 +4972,10 @@ class SettingsDialog(QDialog):
                 break
 
         status_lbl.setStyleSheet("color: #a0a0a0; font-size: 11px;")
+        for checkbox, row_chooser, _status in getattr(self, "_capture_hotkey_rows", []):
+            if row_chooser is chooser and checkbox.isChecked():
+                self._sync_capture_checkbox_lock_state(chooser, True)
+                break
         if data is None:
             status_lbl.setText("")
         elif shared:

@@ -616,6 +616,76 @@ class TestSettingsDialog(ConfigIsolationMixin, unittest.TestCase):
         # The other row is a separate setting, so enabling one must not enable both.
         self.assertFalse(dlg._capture_hotkey_edit.isEnabled())
 
+    def test_enabling_capture_hotkey_disables_its_capture_checkbox(self):
+        cfg = GeneralConfig(
+            capture_hotkey_enabled=True,
+            capture_hotkey_sequence="ScrollLock",
+            clipboard_hotkey_enabled=False,
+        )
+        dlg = SettingsDialog(general_config=cfg)
+
+        self.assertFalse(dlg._browser_intercept_cb.isEnabled())
+        self.assertIn("Scroll Lock", dlg._browser_intercept_cb.toolTip())
+        self.assertTrue(dlg._clipboard_monitor_cb.isEnabled())
+
+        dlg._capture_hotkey_cb.setChecked(False)
+        self.assertTrue(dlg._browser_intercept_cb.isEnabled())
+
+        dlg._clipboard_hotkey_cb.setChecked(True)
+        self.assertFalse(dlg._clipboard_monitor_cb.isEnabled())
+        self.assertIn("Scroll Lock", dlg._clipboard_monitor_cb.toolTip())
+        dlg._clipboard_hotkey_cb.setChecked(False)
+        self.assertTrue(dlg._clipboard_monitor_cb.isEnabled())
+
+    def test_sync_capture_states_updates_open_dialog_checkboxes(self):
+        from my_idm.config import BrowserIntegrationConfig
+
+        dlg = SettingsDialog(
+            general_config=GeneralConfig(clipboard_monitor_enabled=False),
+            browser_config=BrowserIntegrationConfig(intercept_all=False),
+        )
+        dlg.sync_capture_states(True, True)
+        self.assertTrue(dlg._browser_intercept_cb.isChecked())
+        self.assertTrue(dlg._browser_cfg.intercept_all)
+        self.assertTrue(dlg._clipboard_monitor_cb.isChecked())
+        self.assertTrue(dlg._general_cfg.clipboard_monitor_enabled)
+
+        dlg.sync_capture_states(False, False)
+        self.assertFalse(dlg._browser_intercept_cb.isChecked())
+        self.assertFalse(dlg._clipboard_monitor_cb.isChecked())
+
+    def test_clicking_disabled_capture_checkbox_shows_alert(self):
+        from PySide6.QtCore import QEvent, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        from my_idm.settings_dialog import TAB_BROWSER, tab_index
+
+        dlg = SettingsDialog(
+            general_config=GeneralConfig(
+                capture_hotkey_enabled=True,
+                capture_hotkey_sequence="ScrollLock",
+            )
+        )
+        dlg._tabs.setCurrentIndex(tab_index(TAB_BROWSER))
+        dlg.show()
+        QApplication.processEvents()
+        cb = dlg._browser_intercept_cb
+        parent = cb.parentWidget()
+        pos = QPointF(cb.geometry().center())
+        ev = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            pos,
+            pos,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        with patch("my_idm.settings_dialog.QMessageBox.information") as info_mock:
+            handled = dlg.eventFilter(parent, ev)
+        self.assertTrue(handled)
+        info_mock.assert_called_once()
+        self.assertIn("Scroll Lock", info_mock.call_args[0][2])
+        dlg.close()
+
     def test_each_row_advises_about_its_own_key(self):
         """A change on one row must not overwrite the other's advice."""
         dlg = SettingsDialog(general_config=GeneralConfig())
