@@ -2178,14 +2178,35 @@ class MainWindow(QMainWindow):
             canonical_lock_key(sequence) or sequence or "",
             sequence or "the lock key",
         )
-        QMessageBox.information(
-            self if self.isVisible() else None,
+        # Defer the modal until after QMenu.eventFilter returns and closes the
+        # popup menu: running QDialog.exec() synchronously inside a QMenu
+        # MouseButtonRelease filter leaves the popup grab active and can crash
+        # Qt when the menu tears down underneath it.
+        QTimer.singleShot(
+            0,
+            self,
+            lambda lbl=label, kl=key_label: self._show_disabled_tray_capture_alert(lbl, kl),
+        )
+        return True
+
+    def _show_disabled_tray_capture_alert(self, label: str, key_label: str) -> None:
+        if getattr(self, "_is_closing", False):
+            return
+        parent = self if self.isVisible() else None
+        box = QMessageBox(
+            QMessageBox.Icon.Information,
             "Controlled by Global Hotkey",
             f"{label} is currently controlled by {key_label}.\n\n"
             f"Press {key_label} on your keyboard to turn it on or off, "
             "or disable the global hotkey in Preferences.",
+            QMessageBox.StandardButton.Ok,
+            parent,
         )
-        return True
+        # When MainWindow is hidden in the tray (parent is None), closing this
+        # dialog must not count as the last window closing and quit the app.
+        box.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        apply_app_icon(box)
+        box.exec()
 
     #: Base text of the two capture rows, kept apart from the hotkey suffix so the label can be
     #: rebuilt from scratch instead of appended to once per sync.

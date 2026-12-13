@@ -3081,6 +3081,67 @@ class TestHeaderViewAndFiltering(_MainWindowTestCase):
                     "a filter that eats non-mouse events would break the menu entirely",
                 )
 
+    def test_disabled_tray_capture_click_defers_modal_until_menu_closes(self):
+        """Modal alert must not run synchronously inside QMenu's eventFilter."""
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QApplication
+
+        if self.win._tray_icon is None:
+            self.skipTest("system tray unavailable")
+        action = self.win._tray_act_clipboard
+        self.assertIsNotNone(action)
+
+        events = []
+        menu = self._tray_menu()
+        orig_close = menu.close
+
+        def record_close():
+            events.append("menu_close")
+            return orig_close()
+
+        def record_alert(label, key_label):
+            events.append(("alert", label, key_label))
+
+        with patch.object(menu, "close", side_effect=record_close), \
+             patch.object(menu, "actionAt", return_value=action), \
+             patch.object(self.win, "_show_disabled_tray_capture_alert", side_effect=record_alert):
+            guard = self.win._tray_disabled_capture_guard
+            was_enabled = action.isEnabled()
+            action.setEnabled(False)
+            try:
+                pos = QPointF(10, 10)
+                event = QMouseEvent(
+                    QEvent.Type.MouseButtonRelease, pos, pos,
+                    Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                )
+                self.assertTrue(guard.eventFilter(menu, event))
+                self.assertEqual(events, ["menu_close"])
+                QApplication.processEvents()
+                self.assertEqual(len(events), 2)
+                self.assertEqual(events[1][0], "alert")
+            finally:
+                action.setEnabled(was_enabled)
+
+    def test_disabled_tray_capture_alert_disables_quit_on_close(self):
+        """Closing the tray alert while MainWindow is hidden must not quit the app."""
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+
+        seen = {}
+
+        class FakeBox(QMessageBox):
+            def exec(self_box):
+                seen["quit_on_close"] = self_box.testAttribute(Qt.WidgetAttribute.WA_QuitOnClose)
+                seen["title"] = self_box.windowTitle()
+                return int(QMessageBox.StandardButton.Ok)
+
+        with patch("my_idm.main_window.QMessageBox", FakeBox):
+            self.win._show_disabled_tray_capture_alert("Clipboard Capture", "Scroll Lock")
+
+        self.assertFalse(seen["quit_on_close"])
+        self.assertEqual(seen["title"], "Controlled by Global Hotkey")
+
     def test_system_tray_has_add_download_action(self):
         """Tray context menu exposes an Add Download entry."""
         if self.win._tray_icon is None:
