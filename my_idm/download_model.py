@@ -974,6 +974,7 @@ class DownloadTableModel(QAbstractTableModel):
         # Download IDs pending paced batch deletion or background file move. Rows in these sets are dimmed and disabled.
         self._deleting_ids: set[str] = set()
         self._moving_ids: set[str] = set()
+        self._move_progress: dict[str, float] = {}
         # Cached groups for grouped view: list of (sec_id, title, group_entries, hdr_id)
         self._cached_grouped_groups: Optional[list[tuple[str, str, list[DownloadEntry], str]]] = None
         self._cached_name_groups: Optional[dict[str, list[DownloadEntry]]] = None
@@ -1584,6 +1585,8 @@ class DownloadTableModel(QAbstractTableModel):
         self._invalidate_grouping_cache()
         self.beginResetModel()
         self._deleting_ids.clear()
+        self._moving_ids.clear()
+        self._move_progress.clear()
         self._all_entries = list(entries)
         for e in self._all_entries:
             if e.download_type == "torrent" and e.metadata:
@@ -1626,6 +1629,7 @@ class DownloadTableModel(QAbstractTableModel):
     def remove_entry(self, download_id: str):
         self._deleting_ids.discard(download_id)
         self._moving_ids.discard(download_id)
+        self._move_progress.pop(download_id, None)
         self._all_entries = [e for e in self._all_entries if e.id != download_id]
         if self._grouped_view:
             self._reapply_filter()
@@ -1674,12 +1678,23 @@ class DownloadTableModel(QAbstractTableModel):
         self._unmark_pending(self._deleting_ids, download_id)
 
     def mark_moving(self, download_ids: Iterable[str]) -> None:
-        """Mark download entries as pending background move, dimming and disabling them."""
-        self._mark_pending(self._moving_ids, download_ids)
+        """Mark download entries as pending background move, disabling actions on them."""
+        id_list = list(download_ids)
+        for did in id_list:
+            self._move_progress[did] = 0.0
+        self._mark_pending(self._moving_ids, id_list)
 
     def unmark_moving(self, download_id: str) -> None:
         """Unmark a download entry from pending move state."""
+        self._move_progress.pop(download_id, None)
         self._unmark_pending(self._moving_ids, download_id)
+
+    def set_move_progress(self, download_id: str, progress: float) -> None:
+        """Update move progress (0-100) for a download currently marked as moving."""
+        if download_id not in self._moving_ids:
+            return
+        self._move_progress[download_id] = max(0.0, min(100.0, float(progress)))
+        self._emit_row_pending_changed(download_id)
 
     def is_deleting(self, download_id: str) -> bool:
         """True when the download is queued for paced batch deletion."""
@@ -2093,8 +2108,8 @@ class DownloadTableModel(QAbstractTableModel):
 
     def get_aggregate_speeds(self) -> tuple[float, float]:
         """Returns (total_download_speed, total_upload_speed) in B/s."""
-        down = sum(e.speed for e in self._all_entries if e.status == "downloading" and e.id not in self._deleting_ids)
-        up = sum(e.upload_speed for e in self._all_entries if e.status in ("downloading", "seeding") and e.id not in self._deleting_ids)
+        down = sum(e.speed for e in self._all_entries if e.status == "downloading" and e.id not in self._deleting_ids and e.id not in self._moving_ids)
+        up = sum(e.upload_speed for e in self._all_entries if e.status in ("downloading", "seeding") and e.id not in self._deleting_ids and e.id not in self._moving_ids)
         return down, up
 
     # -- progress updates (called from manager signals) ---------------------
@@ -2769,6 +2784,7 @@ class DownloadTableModel(QAbstractTableModel):
                 display_status = "deleting"
             elif entry.id in self._moving_ids:
                 display_status = "moving"
+                prog = self._move_progress.get(entry.id, 0.0)
             else:
                 display_status = entry.status
             return {
@@ -2780,7 +2796,8 @@ class DownloadTableModel(QAbstractTableModel):
             if entry.id in self._deleting_ids:
                 return "Deleting..."
             if entry.id in self._moving_ids:
-                return "Moving..."
+                pct = self._move_progress.get(entry.id, 0.0)
+                return f"Moving... ({pct:.1f}%)" if pct > 0 else "Moving..."
             if entry.status == "threat_detected":
                 return "Threat Detected ⚠"
             if entry.status == "scanning":

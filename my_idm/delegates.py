@@ -125,6 +125,7 @@ class ProgressBarDelegate(QStyledItemDelegate):
         "stalled":           QColor(Colors.ORANGE),
         "suspended":         QColor(Colors.TEXT_DIM),
         "deleting":          QColor(Colors.TEXT_DISABLED),
+        "moving":            QColor(Colors.CYAN),
     }
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
@@ -142,7 +143,7 @@ class ProgressBarDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        is_disabled = not bool(option.state & QStyle.StateFlag.State_Enabled) or status in ("deleting", "moving")
+        is_disabled = not bool(option.state & QStyle.StateFlag.State_Enabled) or status == "deleting"
         if is_disabled:
             painter.setOpacity(0.35)
 
@@ -187,7 +188,7 @@ class ProgressBarDelegate(QStyledItemDelegate):
         elif status == "deleting":
             text = "Deleting..."
         elif status == "moving":
-            text = "Moving..."
+            text = f"Moving... {progress:.1f}%" if progress > 0 else "Moving..."
         else:
             text = f"{progress:.1f}%"
         painter.setPen(QPen(QColor(Colors.TEXT)))

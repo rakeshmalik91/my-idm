@@ -536,6 +536,11 @@ class MoveJobPool:
         for did in download_ids:
             self.submit(did, new_save_path)
 
+    def is_moving(self, download_id: str) -> bool:
+        """Return True if *download_id* is currently queued or moving."""
+        with self._pending_lock:
+            return download_id in self._pending_ids
+
     def wait_idle(self, timeout: float = 5.0) -> bool:
         """Wait until all queued moves finish."""
         start = time.time()
@@ -585,6 +590,7 @@ class DownloadManager(QObject):
     download_added = Signal(str)          # download_id
     download_removed = Signal(str)        # download_id
     download_moved = Signal(str)          # download_id
+    download_move_progress = Signal(str, float)  # download_id, progress_pct
     download_move_failed = Signal(str, str)  # download_id, error_message
     download_renamed = Signal(str, str)   # download_id, new_filename
     download_url_updated = Signal(str, str)  # download_id, new_url
@@ -745,6 +751,8 @@ class DownloadManager(QObject):
         self._status_job_pool = StatusJobPool(self)
         # Dedicated background worker for potentially slow cross-drive file moves
         self._move_job_pool = MoveJobPool(self)
+        self._move_resume_state: dict[str, tuple[bool, bool]] = {}
+        self._move_resume_lock = threading.Lock()
 
     # -- lifecycle -----------------------------------------------------------
 
@@ -2538,6 +2546,8 @@ class DownloadManager(QObject):
                     continue
                 if self.is_ytdlp_native_job(e.id):
                     continue
+                if hasattr(self, "_move_job_pool") and self._move_job_pool.is_moving(e.id):
+                    continue
 
                 if e.retry_count > 0:
                     next_retry_at = e.metadata.get("next_retry_at", 0) if e.metadata else 0
@@ -2846,10 +2856,14 @@ class DownloadManager(QObject):
 
     def delete_downloads(self, download_ids: list[str], delete_files: bool = False):
         """Queue multiple downloads for deletion via the status job pool."""
+        for did in download_ids:
+            self._pause_for_transfer(did, "download deleted", flush_torrent=False)
         self._status_job_pool.submit_batch("delete", download_ids, delete_files=delete_files)
 
     def delete_download_files(self, download_ids: list[str]):
         """Queue multiple downloads for disk file deletion via the status job pool."""
+        for did in download_ids:
+            self._pause_for_transfer(did, "file deleted", flush_torrent=False)
         self._status_job_pool.submit_batch("delete_file", download_ids)
 
     def pause_all_downloads(self) -> int:
@@ -3082,6 +3096,7 @@ class DownloadManager(QObject):
                 except Exception:
                     pass
         elif entry.download_type == "torrent":
+            self._pause_torrent_handle_for_io(download_id)
             self._torrent.remove(download_id, delete_files=False)
 
         # Move files to trash if requested
@@ -3127,6 +3142,7 @@ class DownloadManager(QObject):
                 except Exception:
                     pass
         elif entry.download_type == "torrent":
+            self._pause_torrent_handle_for_io(download_id)
             self._torrent.remove(download_id, delete_files=False, keep_torrent_cache=True)
 
         # 2. Move file / directory to trash
@@ -3150,8 +3166,112 @@ class DownloadManager(QObject):
 
     # -- move ----------------------------------------------------------------
 
+    def _pause_torrent_handle_for_io(self, download_id: str) -> tuple[bool, bool]:
+        """Pause a torrent handle (unsetting auto_managed) and flush its disk cache.
+
+        Returns (was_active, was_seeding).
+        """
+        entry = self._db.get_download(download_id)
+        was_seeding = bool(entry and entry.status == "seeding")
+        handle = self._torrent._handles.get(download_id)
+        was_active = False
+        if handle:
+            try:
+                s = handle.status()
+                was_active = not s.is_paused
+            except Exception:
+                was_active = bool(entry and entry.status in ("downloading", "seeding", "checking", "fetching_metadata", "stalled"))
+            self._torrent.pause_handle(download_id)
+            try:
+                handle.flush_cache()
+            except Exception:
+                pass
+            time.sleep(0.05)
+        return was_active, was_seeding
+
+    def _pause_for_transfer(
+        self,
+        download_id: str,
+        reason: str,
+        flush_torrent: bool = True,
+    ) -> tuple[bool, bool]:
+        """Pause any active download/upload for *download_id*. Returns (was_active, was_seeding)."""
+        entry = self._db.get_download(download_id)
+        if not entry:
+            return False, False
+        if entry.download_type == "torrent":
+            if flush_torrent:
+                return self._pause_torrent_handle_for_io(download_id)
+            was_seeding = entry.status == "seeding"
+            handle = self._torrent._handles.get(download_id)
+            was_active = False
+            if handle:
+                try:
+                    was_active = not handle.status().is_paused
+                except Exception:
+                    was_active = entry.status in ("downloading", "seeding", "checking", "fetching_metadata", "stalled")
+                self._torrent.pause_handle(download_id)
+            return was_active, was_seeding
+
+        if self._is_ytdlp_native_entry(entry):
+            was_active = self._stop_ytdlp_worker(download_id, reason, force=True)
+            return was_active, False
+
+        was_active = self._http.is_active(download_id)
+        if was_active and self._loop:
+            future = asyncio.run_coroutine_threadsafe(
+                self._http.pause(download_id), self._loop
+            )
+            try:
+                future.result(timeout=10)
+            except Exception:
+                pass
+        return was_active, False
+
+    def _resume_after_move(self, download_id: str, was_active: bool, was_seeding: bool) -> None:
+        """Resume a transfer that was paused for a move operation."""
+        if not was_active:
+            return
+        entry = self._db.get_download(download_id)
+        if not entry:
+            return
+        if entry.download_type == "torrent":
+            handle = self._torrent._handles.get(download_id)
+            if handle:
+                try:
+                    from my_idm.torrent_engine import _HAS_LIBTORRENT, lt
+                    if _HAS_LIBTORRENT and hasattr(lt, "torrent_flags"):
+                        handle.set_flags(lt.torrent_flags.auto_managed)
+                except Exception:
+                    pass
+                try:
+                    handle.resume()
+                    if was_seeding:
+                        self._torrent._apply_seeding_limit_to_handle(handle)
+                except Exception:
+                    pass
+            return
+
+        if self._is_ytdlp_native_entry(entry):
+            if not self.is_ytdlp_native_job(download_id):
+                self._start_ytdlp_native_job(
+                    entry,
+                    entry.metadata.get("youtube_format", ""),
+                    entry.save_path,
+                )
+            return
+
+        if self._loop:
+            asyncio.run_coroutine_threadsafe(
+                self._http.add(entry), self._loop
+            )
+
     def move_downloads(self, download_ids: list[str], new_save_path: str):
-        """Queue one or more downloads to be moved on a background worker thread."""
+        """Pause active transfers and queue downloads to be moved on a background thread."""
+        for did in download_ids:
+            state = self._pause_for_transfer(did, "moving download", flush_torrent=True)
+            with self._move_resume_lock:
+                self._move_resume_state[did] = state
         self._move_job_pool.submit_batch(download_ids, new_save_path)
 
     def wait_move_jobs(self, timeout: float = 5.0) -> bool:
@@ -3161,6 +3281,8 @@ class DownloadManager(QObject):
     def move_download(self, download_id: str, new_save_path: str):
         entry = self._db.get_download(download_id)
         if not entry:
+            with self._move_resume_lock:
+                self._move_resume_state.pop(download_id, None)
             self.download_move_failed.emit(download_id, "Download not found.")
             return
 
@@ -3172,81 +3294,46 @@ class DownloadManager(QObject):
         )
         new_file_path = normalize_path(Path(new_save_path) / old_file_path.name)
 
-        if entry.download_type == "torrent":
-            handle = self._torrent._handles.get(download_id)
-            was_seeding = (entry.status == "seeding")
-            was_active = False
-            if handle:
-                try:
-                    s = handle.status()
-                    was_active = not s.is_paused
-                except Exception:
-                    pass
-                try:
-                    handle.pause()
-                    handle.flush_cache()
-                except Exception:
-                    pass
-                time.sleep(0.1)
-
-            # Move files robustly (handles partial moves, unlocking permissions, sharing violations)
-            if old_file_path.exists() or Path(new_file_path).exists():
-                success, err = robust_move_download_files(old_file_path, new_file_path)
-                if not success:
-                    log.error("Failed to move torrent files for %s: %s", download_id, err)
-                    if was_active and handle:
-                        try:
-                            handle.resume()
-                        except Exception:
-                            pass
-                    self.download_move_failed.emit(download_id, err)
-                    return
-
-            self._torrent.move_storage(download_id, new_save_path)
-            self._db.move_download(
-                download_id, new_save_path, new_file_path
-            )
-
-            if was_active and handle:
-                try:
-                    handle.resume()
-                    if was_seeding:
-                        self._torrent._apply_seeding_limit_to_handle(handle)
-                except Exception:
-                    pass
+        with self._move_resume_lock:
+            pre_paused = self._move_resume_state.pop(download_id, None)
+        if pre_paused is not None:
+            was_active, was_seeding = pre_paused
         else:
-            # For HTTP: pause → move → update → resume
-            was_active = self._http.is_active(download_id)
-            if was_active:
-                if self._loop:
-                    future = asyncio.run_coroutine_threadsafe(
-                        self._http.pause(download_id), self._loop
-                    )
-                    try:
-                        future.result(timeout=10)
-                    except Exception:
-                        pass
-
-            # Move the file robustly
-            if old_file_path.exists() or Path(new_file_path).exists():
-                success, err = robust_move_download_files(old_file_path, new_file_path)
-                if not success:
-                    log.error("Failed to move HTTP file for %s: %s", download_id, err)
-                    self.download_move_failed.emit(download_id, err)
-                    return
-
-            self._db.move_download(
-                download_id, new_save_path, new_file_path
+            was_active, was_seeding = self._pause_for_transfer(
+                download_id, "moving download", flush_torrent=True
             )
 
-            # Resume if it was active
-            if was_active:
-                entry = self._db.get_download(download_id)
-                if entry and self._loop:
-                    asyncio.run_coroutine_threadsafe(
-                        self._http.add(entry), self._loop
-                    )
+        last_pct = -1.0
+        last_emit = 0.0
 
+        def _emit_move_progress(moved_bytes: int, total_bytes: int) -> None:
+            nonlocal last_pct, last_emit
+            pct = (moved_bytes / total_bytes * 100.0) if total_bytes > 0 else 100.0
+            pct = max(0.0, min(100.0, pct))
+            now = time.monotonic()
+            if pct >= 100.0 or last_pct < 0.0 or (pct - last_pct >= 0.5) or (now - last_emit >= 0.1):
+                last_pct = pct
+                last_emit = now
+                self.download_move_progress.emit(download_id, pct)
+
+        self.download_move_progress.emit(download_id, 0.0)
+
+        if old_file_path.exists() or Path(new_file_path).exists():
+            success, err = robust_move_download_files(
+                old_file_path, new_file_path, progress_cb=_emit_move_progress
+            )
+            if not success:
+                log.error("Failed to move files for %s: %s", download_id, err)
+                self._resume_after_move(download_id, was_active, was_seeding)
+                self.download_move_failed.emit(download_id, err)
+                return
+
+        if entry.download_type == "torrent":
+            self._torrent.move_storage(download_id, new_save_path)
+
+        self._db.move_download(download_id, new_save_path, new_file_path)
+        self._resume_after_move(download_id, was_active, was_seeding)
+        self.download_move_progress.emit(download_id, 100.0)
         self.download_moved.emit(download_id)
 
     def rename_download(self, download_id: str, new_filename: str) -> tuple[bool, str]:

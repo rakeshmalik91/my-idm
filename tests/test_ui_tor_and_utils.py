@@ -1816,6 +1816,36 @@ class TestRobustMove(UtilFileTestCase):
         self.assertFalse(source.exists())
         self.assertTrue((self.tmp / "Anime").is_dir())
 
+    def test_progress_callback_reports_bytes_for_directory_move(self):
+        source = self.tmp / "Show"
+        source.mkdir()
+        (source / "a.bin").write_bytes(b"a" * 100)
+        (source / "b.bin").write_bytes(b"b" * 300)
+        updates = []
+        ok, err = robust_move_download_files(
+            source, self.tmp / "Anime", progress_cb=lambda moved, total: updates.append((moved, total))
+        )
+        self.assertTrue(ok, err)
+        self.assertEqual(updates[0], (0, 400))
+        self.assertEqual(updates[-1], (400, 400))
+        self.assertIn((100, 400), updates)
+
+    def test_progress_callback_reports_chunks_for_cross_volume_file_move(self):
+        source = self.tmp / "big.bin"
+        source.write_bytes(b"x" * (2 * 1024 * 1024 + 500))
+        target = self.tmp / "dst" / "big.bin"
+        updates = []
+        with patch("my_idm.utils._is_same_filesystem", return_value=False):
+            ok, err = robust_move_download_files(
+                source, target, progress_cb=lambda moved, total: updates.append((moved, total))
+            )
+        self.assertTrue(ok, err)
+        self.assertFalse(source.exists())
+        self.assertTrue(target.exists())
+        self.assertEqual(updates[0][0], 0)
+        self.assertEqual(updates[-1][0], updates[-1][1])
+        self.assertGreaterEqual(len(updates), 4)
+
 
 class TestUnlockPath(UtilFileTestCase):
     def test_an_empty_path_is_a_no_op(self):

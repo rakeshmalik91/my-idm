@@ -408,7 +408,48 @@ def unlock_path(file_path: str | Path, *, collect_gc: bool = True) -> None:
         pass
 
 
-def robust_move_download_files(src: str | Path, dst: str | Path) -> tuple[bool, str]:
+def _is_same_filesystem(src_path: Path, dst_parent: Path) -> bool:
+    """Return True when *src_path* and *dst_parent* reside on the same filesystem/volume."""
+    import os
+    if src_path.drive and dst_parent.drive:
+        return src_path.drive.lower() == dst_parent.drive.lower()
+    try:
+        return os.stat(src_path).st_dev == os.stat(dst_parent).st_dev
+    except OSError:
+        return False
+
+
+def _copy_file_with_progress(
+    src_file: Path,
+    dst_file: Path,
+    base_bytes: int,
+    total_bytes: int,
+    progress_cb=None,
+    chunk_size: int = 1024 * 1024,
+) -> None:
+    """Copy *src_file* to *dst_file* in chunks, reporting cumulative bytes to *progress_cb*."""
+    import shutil
+    if progress_cb is None:
+        shutil.copy2(str(src_file), str(dst_file))
+        return
+    copied = 0
+    with open(src_file, "rb") as fsrc, open(dst_file, "wb") as fdst:
+        while True:
+            buf = fsrc.read(chunk_size)
+            if not buf:
+                break
+            fdst.write(buf)
+            copied += len(buf)
+            if progress_cb is not None:
+                progress_cb(base_bytes + copied, total_bytes)
+    shutil.copystat(str(src_file), str(dst_file))
+
+
+def robust_move_download_files(
+    src: str | Path,
+    dst: str | Path,
+    progress_cb=None,
+) -> tuple[bool, str]:
     """Robustly moves a file or directory tree from src to dst.
 
     Handles:
@@ -442,7 +483,28 @@ def robust_move_download_files(src: str | Path, dst: str | Path) -> tuple[bool, 
     dp.parent.mkdir(parents=True, exist_ok=True)
 
     if sp.is_file():
-        # Single file move
+        total_bytes = 0
+        try:
+            total_bytes = sp.stat().st_size
+        except OSError:
+            pass
+        if progress_cb is not None:
+            progress_cb(0, total_bytes)
+
+        # Cross-volume move: copy in chunks so progress_cb receives live byte updates
+        if progress_cb is not None and not _is_same_filesystem(sp, dp.parent):
+            try:
+                if dp.exists():
+                    unlock_path(dp)
+                    dp.unlink()
+                _copy_file_with_progress(sp, dp, 0, total_bytes, progress_cb)
+                unlock_path(sp)
+                sp.unlink()
+                return True, ""
+            except Exception as exc:
+                return False, f"Failed to move file from {sp} to {dp}: {exc}"
+
+        # Single file move (same volume)
         last_exc = None
         for attempt in range(5):
             try:
@@ -451,13 +513,15 @@ def robust_move_download_files(src: str | Path, dst: str | Path) -> tuple[bool, 
                     unlock_path(dp)
                     dp.unlink()
                 shutil.move(str(sp), str(dp))
+                if progress_cb is not None:
+                    progress_cb(total_bytes, total_bytes)
                 return True, ""
             except (OSError, PermissionError) as exc:
                 last_exc = exc
                 time.sleep(0.1 * (attempt + 1))
         # Fallback to copy + unlink
         try:
-            shutil.copy2(str(sp), str(dp))
+            _copy_file_with_progress(sp, dp, 0, total_bytes, progress_cb)
             unlock_path(sp)
             sp.unlink()
             return True, ""
@@ -468,32 +532,61 @@ def robust_move_download_files(src: str | Path, dst: str | Path) -> tuple[bool, 
     dp.mkdir(parents=True, exist_ok=True)
     failed_files = []
 
-    # Walk all files in source
+    file_entries: list[tuple[Path, Path, Path, int]] = []
+    total_bytes = 0
     for root, _, files in os.walk(str(sp)):
         for f in files:
             src_f = Path(root) / f
             rel_f = src_f.relative_to(sp)
             dst_f = dp / rel_f
-            dst_f.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                fsize = src_f.stat().st_size
+            except OSError:
+                fsize = 0
+            total_bytes += fsize
+            file_entries.append((src_f, rel_f, dst_f, fsize))
 
-            # Check if destination file already exists and has identical size (e.g. from prior partial move)
-            if dst_f.exists() and dst_f.is_file():
-                try:
-                    if dst_f.stat().st_size == src_f.stat().st_size:
-                        # Same length is not proof of the same content: a previous attempt
-                        # that died mid-copy can leave a target truncated to exactly the
-                        # source's length. Deleting the source on size alone would then
-                        # throw away the only good copy. Verify the bytes - sampled, so the
-                        # check stays O(1) on a multi-gigabyte file - and only skip the move
-                        # when the two really are the same file.
-                        if _same_file_content(src_f, dst_f):
-                            unlock_path(src_f)
-                            src_f.unlink()
-                            continue
-                except Exception:
-                    pass
+    if progress_cb is not None:
+        progress_cb(0, total_bytes)
 
-            moved = False
+    moved_bytes = 0
+    for src_f, rel_f, dst_f, fsize in file_entries:
+        dst_f.parent.mkdir(parents=True, exist_ok=True)
+
+        # Check if destination file already exists and has identical size (e.g. from prior partial move)
+        if dst_f.exists() and dst_f.is_file():
+            try:
+                if dst_f.stat().st_size == fsize:
+                    # Same length is not proof of the same content: a previous attempt
+                    # that died mid-copy can leave a target truncated to exactly the
+                    # source's length. Deleting the source on size alone would then
+                    # throw away the only good copy. Verify the bytes - sampled, so the
+                    # check stays O(1) on a multi-gigabyte file - and only skip the move
+                    # when the two really are the same file.
+                    if _same_file_content(src_f, dst_f):
+                        unlock_path(src_f)
+                        src_f.unlink()
+                        moved_bytes += fsize
+                        if progress_cb is not None:
+                            progress_cb(moved_bytes, total_bytes)
+                        continue
+            except Exception:
+                pass
+
+        moved = False
+        if progress_cb is not None and not _is_same_filesystem(src_f, dst_f.parent):
+            try:
+                if dst_f.exists():
+                    unlock_path(dst_f, collect_gc=False)
+                    dst_f.unlink()
+                _copy_file_with_progress(src_f, dst_f, moved_bytes, total_bytes, progress_cb)
+                unlock_path(src_f)
+                src_f.unlink()
+                moved = True
+            except Exception:
+                moved = False
+
+        if not moved:
             for attempt in range(5):
                 try:
                     unlock_path(src_f, collect_gc=(attempt > 0))
@@ -506,15 +599,19 @@ def robust_move_download_files(src: str | Path, dst: str | Path) -> tuple[bool, 
                 except (OSError, PermissionError):
                     time.sleep(0.1 * (attempt + 1))
 
-            if not moved:
-                # Fallback to copy + unlink
-                try:
-                    shutil.copy2(str(src_f), str(dst_f))
-                    unlock_path(src_f)
-                    src_f.unlink()
-                    moved = True
-                except Exception as exc:
-                    failed_files.append((str(rel_f), str(exc)))
+        if not moved:
+            # Fallback to copy + unlink
+            try:
+                _copy_file_with_progress(src_f, dst_f, moved_bytes, total_bytes, progress_cb)
+                unlock_path(src_f)
+                src_f.unlink()
+                moved = True
+            except Exception as exc:
+                failed_files.append((str(rel_f), str(exc)))
+
+        moved_bytes += fsize
+        if moved and progress_cb is not None:
+            progress_cb(moved_bytes, total_bytes)
 
     # Clean up empty directories in source
     for root, dirs, _ in os.walk(str(sp), topdown=False):

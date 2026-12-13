@@ -1957,6 +1957,96 @@ https://vault-99.owocdn.top/mp4/hash123?file=Raw_Hash.mp4 | {dest} | referer=htt
         self.assertEqual(len(failed_events), 1)
         self.assertEqual(failed_events[0][0], "missing-id")
 
+    def test_move_download_emits_move_progress_and_pauses_torrent_handle(self):
+        """Moving an active torrent pauses the handle cleanly, emits move progress, and resumes."""
+        from PySide6.QtCore import Qt
+
+        src_dir = Path(self.tmp_dir.name) / "tor_mv_src"
+        dst_dir = Path(self.tmp_dir.name) / "tor_mv_dst"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        src_file = src_dir / "Ubuntu.iso"
+        src_file.write_bytes(b"z" * 4096)
+
+        entry = DownloadEntry(
+            id="tor_mv_1",
+            url="magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            filename="Ubuntu.iso",
+            download_type="torrent",
+            save_path=str(src_dir),
+            file_path=str(src_file),
+            status="downloading",
+            total_size=4096,
+            downloaded_size=1024,
+        )
+        self.db.add_download(entry)
+
+        fake_handle = MagicMock()
+        fake_handle.status.return_value = MagicMock(is_paused=False)
+        self.manager._torrent._handles["tor_mv_1"] = fake_handle
+
+        progress_events = []
+        self.manager.download_move_progress.connect(
+            lambda did, pct: progress_events.append((did, pct)),
+            Qt.ConnectionType.DirectConnection,
+        )
+
+        with patch.object(self.manager._torrent, "pause_handle") as pause_handle_mock, \
+             patch.object(self.manager._torrent, "move_storage") as move_storage_mock:
+            self.manager.move_downloads(["tor_mv_1"], str(dst_dir))
+            self.assertTrue(self.manager.wait_move_jobs(timeout=5.0))
+
+        from my_idm.utils import normalize_path
+        pause_handle_mock.assert_called_once_with("tor_mv_1")
+        fake_handle.flush_cache.assert_called_once()
+        move_storage_mock.assert_called_once_with("tor_mv_1", normalize_path(dst_dir))
+        fake_handle.resume.assert_called_once()
+        self.assertGreaterEqual(len(progress_events), 2)
+        self.assertEqual(progress_events[0], ("tor_mv_1", 0.0))
+        self.assertEqual(progress_events[-1], ("tor_mv_1", 100.0))
+
+    def test_delete_downloads_pauses_active_transfers_upfront(self):
+        """delete_downloads pauses all targeted active transfers before StatusJobPool runs."""
+        e1 = DownloadEntry(
+            id="del_pause_1",
+            url="magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            filename="A.iso",
+            download_type="torrent",
+            save_path=self.tmp_dir.name,
+            status="seeding",
+        )
+        e2 = DownloadEntry(
+            id="del_pause_2",
+            url="https://example.com/b.zip",
+            filename="b.zip",
+            download_type="http",
+            save_path=self.tmp_dir.name,
+            status="downloading",
+        )
+        self.db.add_download(e1)
+        self.db.add_download(e2)
+
+        call_order = []
+        with patch.object(
+            self.manager,
+            "_pause_for_transfer",
+            side_effect=lambda did, reason, flush_torrent=False: (call_order.append(("pause", did)), (False, False))[1],
+        ), patch.object(
+            self.manager._status_job_pool,
+            "submit_batch",
+            side_effect=lambda op, ids, **kw: call_order.append(("submit", op, list(ids))),
+        ):
+            self.manager.delete_downloads(["del_pause_1", "del_pause_2"], delete_files=False)
+
+        self.assertEqual(
+            call_order,
+            [
+                ("pause", "del_pause_1"),
+                ("pause", "del_pause_2"),
+                ("submit", "delete", ["del_pause_1", "del_pause_2"]),
+            ],
+        )
+
     def test_stop_all_seeding(self):
         """stop_all_seeding stops all active seeding torrents and returns the count."""
         e1 = DownloadEntry(

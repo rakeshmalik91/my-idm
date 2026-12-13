@@ -2579,6 +2579,7 @@ class MainWindow(QMainWindow):
         self._manager.torrent_folder_captured.connect(self._on_watched_folder_torrents)
         self._manager.download_removed.connect(self._on_download_removed)
         self._manager.download_moved.connect(self._on_download_moved)
+        self._manager.download_move_progress.connect(self._on_download_move_progress)
         self._manager.download_move_failed.connect(self._on_download_move_failed)
         self._manager.checksum_computed.connect(self._on_checksum_computed)
         self._manager.download_renamed.connect(self._on_download_renamed)
@@ -4070,6 +4071,9 @@ class MainWindow(QMainWindow):
         self._update_count_label()
         self._update_speed_label()
         self._update_action_states()
+
+    def _on_download_move_progress(self, download_id: str, progress: float):
+        self._model.set_move_progress(download_id, progress)
 
     def _on_download_moved(self, download_id: str):
         self._model.unmark_moving(download_id)

@@ -1318,6 +1318,25 @@ class TestModelFiltering(unittest.TestCase):
         self.assertFalse(self.model.is_deleting("1"))
         self.assertTrue(self.model.is_deleting("2"))
 
+    def test_set_move_progress_updates_progress_and_status_columns(self):
+        """set_move_progress updates Col.PROGRESS and Col.STATUS while marked moving."""
+        e1 = _make_entry("1", "bravo.zip", size=2000, progress=100.0, status="completed")
+        self.model.load_entries([e1])
+        self.model.mark_moving(["1"])
+        row = self.model.row_for_id("1")
+        idx_prog = self.model.index(row, Col.PROGRESS)
+        idx_status = self.model.index(row, Col.STATUS)
+
+        self.assertEqual(self.model.data(idx_prog), {"progress": 0.0, "status": "moving"})
+        self.assertEqual(self.model.data(idx_status), "Moving...")
+
+        self.model.set_move_progress("1", 42.5)
+        self.assertEqual(self.model.data(idx_prog), {"progress": 42.5, "status": "moving"})
+        self.assertEqual(self.model.data(idx_status), "Moving... (42.5%)")
+
+        self.model.unmark_moving("1")
+        self.assertEqual(self.model.data(idx_prog), {"progress": 100.0, "status": "completed"})
+
     def test_deleting_ignores_status_and_progress_updates(self):
         """Progress and status updates do not overwrite deleting state."""
         e1 = _make_entry("1", "bravo.zip", size=2000, progress=50.0, status="downloading")
