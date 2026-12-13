@@ -172,8 +172,8 @@ class YouTubeDialog(QDialog):
         self.setMinimumSize(880, 820)
         self.setModal(True)
 
-        from my_idm.resources import get_app_icon
-        self.setWindowIcon(get_app_icon())
+        from my_idm.resources import apply_app_icon
+        apply_app_icon(self)
 
         self._config = (
             self._manager.external_tools_config

@@ -115,11 +115,15 @@ REM --- version info -----------------------------------------------------------
 python packaging\make_version_info.py --product my-idm --date %REL_DATE% --out %BUILD_DIR%\ver-myidm.txt || goto :fail
 
 REM --- compile -----------------------------------------------------------------------
+REM --collect-data my_idm.resources is load-bearing: logo.ico/png and
+REM check.svg are package data PyInstaller does not collect on its own, and
+REM without them get_app_icon() is null in the frozen app - no taskbar icon
+REM and an invisible tray icon (the 2026.12.13 MSI shipped exactly that).
 echo --- Building my-idm.exe ---
 python -m PyInstaller --noconfirm --clean --onedir --windowed ^
     --name my-idm --icon packaging\my-idm.ico ^
     --version-file %BUILD_DIR%\ver-myidm.txt --paths . ^
-    --collect-all yt_dlp --hidden-import libtorrent ^
+    --collect-all yt_dlp --hidden-import libtorrent --collect-data my_idm.resources ^
     --add-data "browser_extension;browser_extension" --add-data "assets\strip_keywords.txt;assets" ^
     --workpath %BUILD_DIR%\pyi-myidm --distpath dist\build-myidm run.pyw || goto :fail
 

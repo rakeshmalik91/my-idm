@@ -682,6 +682,36 @@ class TestMainEntryPoint(unittest.TestCase):
         self.assertTrue(window.show.called, "startup must continue without the splash")
 
 
+class TestApplyAppIcon(unittest.TestCase):
+    """apply_app_icon must never push a null icon onto a widget.
+
+    Regression test for the 2026.12.13 MSI: the frozen build missed
+    my_idm/resources data, get_app_icon() came back null, and every
+    window set that null icon explicitly - clearing the exe/taskbar
+    fallback icon (no taskbar icon) on top of the tray losing its icon.
+    """
+
+    def test_a_null_icon_is_not_applied(self):
+        from my_idm.resources import apply_app_icon
+
+        widget = MagicMock()
+        null_icon = MagicMock()
+        null_icon.isNull.return_value = True
+        with patch("my_idm.resources.get_app_icon", return_value=null_icon):
+            apply_app_icon(widget)
+        widget.setWindowIcon.assert_not_called()
+
+    def test_a_loaded_icon_is_applied(self):
+        from my_idm.resources import apply_app_icon
+
+        widget = MagicMock()
+        icon = MagicMock()
+        icon.isNull.return_value = False
+        with patch("my_idm.resources.get_app_icon", return_value=icon):
+            apply_app_icon(widget)
+        widget.setWindowIcon.assert_called_once_with(icon)
+
+
 class TestSetupLogging(unittest.TestCase):
     """``setup_logging`` must be repeatable and must not leak handlers."""
 

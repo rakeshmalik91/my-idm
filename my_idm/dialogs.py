@@ -53,8 +53,8 @@ class AddDownloadDialog(QDialog):
         self.setMinimumWidth(550)
         self.setModal(True)
 
-        from my_idm.resources import get_app_icon
-        self.setWindowIcon(get_app_icon())
+        from my_idm.resources import apply_app_icon
+        apply_app_icon(self)
 
         self._config = GeneralConfig.load()
         self._url = ""
@@ -620,8 +620,8 @@ class RenameDialog(QDialog):
         self.setMinimumWidth(560)
         self.setModal(True)
 
-        from my_idm.resources import get_app_icon
-        self.setWindowIcon(get_app_icon())
+        from my_idm.resources import apply_app_icon
+        apply_app_icon(self)
 
         self._new_name = current_name
 
@@ -677,8 +677,8 @@ class RefreshAddressDialog(QDialog):
         self.setMinimumWidth(580)
         self.setModal(True)
 
-        from my_idm.resources import get_app_icon
-        self.setWindowIcon(get_app_icon())
+        from my_idm.resources import apply_app_icon
+        apply_app_icon(self)
 
         self._new_url = current_url
         self._resume_immediately = True
@@ -1309,9 +1309,9 @@ class AddQueueDialog(QDialog):
         self.setMinimumWidth(380)
         self.setModal(True)
 
-        from my_idm.resources import get_app_icon
+        from my_idm.resources import apply_app_icon
 
-        self.setWindowIcon(get_app_icon())
+        apply_app_icon(self)
 
         # Pick default color from palette or manager/db if not provided
         if not initial_color and self._manager and hasattr(self._manager, "_db"):

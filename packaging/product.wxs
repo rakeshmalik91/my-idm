@@ -38,6 +38,20 @@
       <Directory Id="ProgramMenuFolder">
         <Directory Id="AppProgramMenuFolder" Name="My-IDM" />
       </Directory>
+      <Directory Id="DesktopFolder" Name="Desktop">
+        <Component Id="DesktopShortcut" Guid="{2D4F52D1-C9EB-4C69-84EF-C5CFB42E15A6}">
+          <Shortcut Id="DesktopAppShortcut"
+                    Name="My-IDM"
+                    Description="My-IDM download manager"
+                    Target="[INSTALLDIR]my-idm.exe"
+                    WorkingDirectory="INSTALLDIR" />
+          <RemoveFolder Id="RemoveDesktopShortcutFolder"
+                        Directory="DesktopFolder"
+                        On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\My-IDM" Name="desktop-shortcut"
+                         Type="string" Value="" KeyPath="yes" />
+        </Component>
+      </Directory>
     </Directory>
 
     <DirectoryRef Id="AppProgramMenuFolder">
@@ -57,6 +71,7 @@
 
     <Feature Id="ProductFeature" Title="My-IDM" Level="1">
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
       <ComponentGroupRef Id="Files" />
     </Feature>
   </Product>

@@ -429,8 +429,8 @@ class SettingsDialog(QDialog):
         # to the live console instead of leaving the user hunting for progress.
         self.animepahe_download_started = False
 
-        from my_idm.resources import get_app_icon
-        self.setWindowIcon(get_app_icon())
+        from my_idm.resources import apply_app_icon
+        apply_app_icon(self)
 
         self._general_cfg = (
             GeneralConfig.from_dict(general_config.to_dict())

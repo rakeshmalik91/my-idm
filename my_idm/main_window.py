@@ -92,7 +92,7 @@ from my_idm.hotkey import (
 )
 from my_idm.manager import DownloadManager
 from my_idm.torrent_sources import local_torrent_paths_from_mime
-from my_idm.resources import get_app_icon, get_app_logo_pixmap
+from my_idm.resources import apply_app_icon, get_app_icon, get_app_logo_pixmap
 from my_idm.network import NetworkConfig, is_vpn_adapter_name
 from my_idm.network_dialog import NetworkSettingsDialog
 from my_idm.security import SecurityConfig
@@ -739,7 +739,7 @@ class MainWindow(QMainWindow):
         # the Statistics button by ~230px.
         self.setMinimumSize(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         self.resize(1400, 750)
-        self.setWindowIcon(get_app_icon())
+        apply_app_icon(self)
 
         # .torrent files may be dropped anywhere in the window. `setAcceptDrops` on the window
         # is what makes that one line work over the table, the details panel, the toolbar and the
@@ -1875,6 +1875,11 @@ class MainWindow(QMainWindow):
             return
 
         icon = get_app_icon()
+        if icon.isNull():
+            log.warning(
+                "App icon failed to load (my_idm/resources/logo.ico|png missing?) - "
+                "the tray icon will be invisible even though the tray menu exists."
+            )
         self._tray_icon = QSystemTrayIcon(icon, self)
         self._tray_icon.setToolTip("My-IDM — Download Manager")
 
