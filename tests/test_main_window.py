@@ -2922,6 +2922,7 @@ class TestHeaderViewAndFiltering(_MainWindowTestCase):
             "Gemini 4 Hydrogen",
             "Gemini 3.8 Flash",
             "Space Bunny Alpha",
+            "Meta Muse Ember 1.1",
             "Claude 4.6 Opus",
             "Nvidia Nemotron 3 Ultra",
             "Poolside Laguna S 2.1",

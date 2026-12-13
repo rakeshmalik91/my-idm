@@ -315,8 +315,13 @@ class TestChecksum(unittest.TestCase):
             self._add_completed_entry("scan-threat", total=64)
             self.manager._handle_completed_scan("scan-threat")
             # The scan runs on a thread, so wait while the mock is still installed.
+            # Wait for the terminal status, not merely "not scanning": the scan
+            # thread writes the entry back via update_download (status still
+            # "completed") before update_status("threat_detected"), so the
+            # weaker predicate can pass in that window and let the mocks drop
+            # out from under the thread.
             self.assertTrue(_wait_until(
-                lambda: self.db.get_download("scan-threat").status != "scanning"))
+                lambda: self.db.get_download("scan-threat").status == "threat_detected"))
 
         self.assertEqual(self.checksums, [], "a quarantined file is never hashed")
         self.assertEqual(self.db.get_download("scan-threat").status, "threat_detected")

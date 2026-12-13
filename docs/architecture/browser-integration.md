@@ -184,7 +184,8 @@ at all, so only the application may change them.
     "cookies",
     "contextMenus",
     "storage",
-    "webNavigation"
+    "webNavigation",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>",
@@ -192,8 +193,7 @@ at all, so only the application may change them.
     "http://localhost:19582/*"
   ],
   "background": {
-    "service_worker": "background.js",
-    "scripts": ["background.js"]
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
@@ -256,7 +256,7 @@ Microsoft Edge is built on the Chromium engine and provides full, native compati
 
 ### Mozilla Firefox
 
-Mozilla Firefox supports Manifest V3 extensions starting in Firefox 109. Because My-IDM includes `browser_specific_settings.gecko.id: "my-idm@local"` and dual `"service_worker"` / `"scripts"` configurations, it can be loaded directly into Firefox.
+Mozilla Firefox supports Manifest V3 extensions starting in Firefox 109. The two browsers get separate manifests, because a single manifest cannot satisfy both: Chromium MV3 accepts only `background.service_worker` (a `background.scripts` entry alongside it is MV2-only and Chrome warns *"'background.scripts' requires manifest version of 2 or lower"*), while Firefox MV3 uses a `background.scripts` event page and rejects `service_worker`. So `manifest.json` is the Chromium manifest (service worker only) and `manifest.firefox.json` is the Firefox manifest (scripts only); the packager writes the Firefox manifest into the `.xpi` as `manifest.json`. Both carry `browser_specific_settings.gecko.id: "my-idm@local"`. Periodic config sync uses `chrome.alarms` in both, because a `setInterval` does not survive MV3 service-worker/event-page suspension.
 
 Depending on your use case (quick testing vs. permanent installation), choose one of the following methods:
 
@@ -269,9 +269,10 @@ Depending on your use case (quick testing vs. permanent installation), choose on
    - Paste `about:debugging#/runtime/this-firefox` into the Firefox address bar and press <kbd>Enter</kbd>.
 3. **Load the Extension**:
    - Click the **"Load Temporary Add-on..."** button.
-4. **Select Manifest**:
+4. **Package, Then Select the .xpi**:
+   - In My-IDM, click **"📦 Package Firefox Add-on (.xpi)"** first. This writes `browser_extension/my-idm-firefox.xpi` with the Firefox manifest (`manifest.firefox.json`) as its `manifest.json`; do not load the Chromium `manifest.json` directly into Firefox.
    - In the file dialog, navigate to the [`browser_extension`](file:///d:/Projects/my-idm/browser_extension) directory (you can click **"📋 Copy Folder Path"** in My-IDM Settings to paste the path directly into the Windows file picker).
-   - Select `manifest.json` (or `background.js`) and click **Open**.
+   - Select `my-idm-firefox.xpi` and click **Open**.
 5. **Verify Installation**:
    - The extension will appear under **Temporary Extensions** with the name **"My-IDM Download Manager Integration"** and Extension ID `my-idm@local`.
    - The My-IDM icon will appear in Firefox's Extensions toolbar panel.

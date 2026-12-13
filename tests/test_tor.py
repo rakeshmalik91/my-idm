@@ -26,6 +26,16 @@ app = QApplication.instance() or QApplication([])
 
 IS_HEADLESS_WIN_CI = sys.platform == "win32" and os.environ.get("CI") == "true"
 
+# The async-probe tests below pump QApplication.processEvents() while a probe
+# thread delivers its result over a queued signal. That crashes headless CI
+# runners on Windows (hence IS_HEADLESS_WIN_CI for the MainWindow class) - and
+# just as reliably on Linux with QT_QPA_PLATFORM=offscreen, where the same
+# pump segfaults once enough prior tests have churned Qt objects/threads. The
+# win-only scoping was written before the Linux job ever ran; it is not a
+# Windows property. Skip on any CI (`CI=true`), like test_security.py's
+# _pump_until tests. They still run on a developer's desktop.
+IS_CI = os.environ.get("CI") == "true"
+
 # Upper bound for any cross-thread hand-off in this module. Generous enough for a
 # loaded CI box, small enough that a genuine hang fails fast instead of stalling
 # the whole session.
@@ -346,7 +356,7 @@ class TestPerDownloadTorRouting(unittest.TestCase):
             self.assertFalse(self.mgr.tor_available(), "a cached False flag must be returned verbatim")
         mock_probe.assert_not_called()
 
-    @unittest.skipIf(IS_HEADLESS_WIN_CI, "headless Windows CI crashes on processEvents during async tor probe")
+    @unittest.skipIf(IS_CI, "headless CI crashes on processEvents during async tor probe")
     def test_refresh_tor_availability_probes_in_background(self):
         """A probe runs off-thread and updates the cache when it lands."""
         probed = threading.Event()
@@ -381,7 +391,7 @@ class TestPerDownloadTorRouting(unittest.TestCase):
             "the probe must target the configured Tor port",
         )
 
-    @unittest.skipIf(IS_HEADLESS_WIN_CI, "headless Windows CI crashes on processEvents during async tor probe")
+    @unittest.skipIf(IS_CI, "headless CI crashes on processEvents during async tor probe")
     def test_refresh_publishes_changes_only_once(self):
         seen = []
         calls = []
@@ -413,7 +423,7 @@ class TestPerDownloadTorRouting(unittest.TestCase):
         self.assertEqual(len(calls), 2, f"exactly two probes expected, got {calls}")
         self.assertEqual(seen, [True], f"expected exactly one change, got {seen}")
 
-    @unittest.skipIf(IS_HEADLESS_WIN_CI, "headless Windows CI crashes on processEvents during async tor probe")
+    @unittest.skipIf(IS_CI, "headless CI crashes on processEvents during async tor probe")
     def test_probe_failure_leaves_cache_false(self):
         calls = []
 

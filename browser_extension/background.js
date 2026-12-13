@@ -94,6 +94,7 @@ chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.get(DEFAULT_CONFIG, (items) => {
     chrome.storage.local.set(items);
   });
+  scheduleConfigSyncAlarm();
   await syncConfigWithServer();
 
   if (chrome.contextMenus && chrome.contextMenus.removeAll) {
@@ -125,14 +126,55 @@ chrome.runtime.onInstalled.addListener(async () => {
 // Also sync on startup
 if (chrome.runtime.onStartup) {
   chrome.runtime.onStartup.addListener(async () => {
+    scheduleConfigSyncAlarm();
     await syncConfigWithServer();
   });
 }
 
-// Periodic sync every 30 seconds
-setInterval(async () => {
-  await syncConfigWithServer();
-}, 30000);
+// Periodic sync every 30 seconds.
+//
+// A Manifest V3 service worker is killed after ~30s of idleness, so a top-level
+// `setInterval` here does not survive: the worker is suspended and the interval
+// is gone with it. `chrome.alarms` is the MV3-supported way to run work
+// periodically - the browser wakes the worker when the alarm fires. Firefox
+// clamps the period to 1 minute; Chrome's MV3 minimum is 30 seconds (0.5 min).
+// The alarm must be (re)created from `onInstalled`/`onStartup`, registered
+// above, and the `onAlarm` listener must be registered synchronously
+// at top level so a woken worker never misses the event that woke it.
+const CONFIG_SYNC_ALARM = "myidm-config-sync";
+
+function scheduleConfigSyncAlarm() {
+  if (!chrome.alarms || !chrome.alarms.create) return false;
+  try {
+    chrome.alarms.create(CONFIG_SYNC_ALARM, { periodInMinutes: 0.5 });
+    return true;
+  } catch (e) {
+    // Firefox enforces a 1-minute minimum period where Chrome MV3 allows 30s.
+    try {
+      chrome.alarms.create(CONFIG_SYNC_ALARM, { periodInMinutes: 1 });
+      return true;
+    } catch (e2) {
+      console.debug("[My-IDM] Could not schedule config sync alarm:", e2);
+      return false;
+    }
+  }
+}
+
+if (chrome.alarms && chrome.alarms.onAlarm) {
+  chrome.alarms.onAlarm.addListener(async (alarm) => {
+    if (alarm && alarm.name === CONFIG_SYNC_ALARM) {
+      await syncConfigWithServer();
+    }
+  });
+}
+
+// Fallback for an environment without the alarms API (no MV3 alarms permission):
+// keep the old timer behaviour rather than losing periodic sync entirely.
+if (!chrome.alarms) {
+  setInterval(async () => {
+    await syncConfigWithServer();
+  }, 30000);
+}
 
 async function getConfig() {
   return new Promise((resolve) => {

@@ -37,6 +37,9 @@ jobs:
   basic:
     name: basic tier (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # The suite takes minutes; 30 is generous headroom that still bounds a hang
+    # (e.g. a Qt event-pump stall) instead of burning the 6-hour default.
+    timeout-minutes: 30
     strategy:
       # One platform failing must not mask the others - a POSIX-only break is exactly what this
       # matrix exists to find, and it would otherwise be hidden behind a cancelled Windows job.
@@ -45,9 +48,9 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -102,10 +105,11 @@ jobs:
     # Reported, but never blocks a merge: this tier needs a desktop session, and a runner is not
     # one. See the tier policy at the top of this file.
     continue-on-error: true
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 

@@ -677,9 +677,9 @@ class TestSettingsDialogBrowserTab:
             )
 
             copy_and_assert_clipboard(
-                lambda: dialog._on_browser_url_clicked("copy:manifest_path"),
-                str(EXTENSION_DIR / "manifest.json"),
-                '_on_browser_url_clicked("copy:manifest_path")',
+                lambda: dialog._on_browser_url_clicked("copy:xpi_path"),
+                str(EXTENSION_DIR / "my-idm-firefox.xpi"),
+                '_on_browser_url_clicked("copy:xpi_path")',
                 clip,
             )
 
@@ -834,14 +834,23 @@ class TestBrowserExtensionFiles:
         )
         assert "background" in manifest
 
-        # Firefox compatibility checks in main manifest.json
-        assert "service_worker" in manifest["background"], (
+        # Chromium manifest is MV3 service-worker only. `background.scripts` is an
+        # MV2 key: Chrome warns "'background.scripts' requires manifest version of
+        # 2 or lower" when it is present alongside `service_worker`, which is the
+        # warning users saw on chrome://extensions. Firefox gets its scripts-based
+        # event page from manifest.firefox.json (see below), swapped in by the
+        # packager - never by adding `scripts` back here.
+        assert manifest["background"].get("service_worker") == "background.js", (
             "Chromium builds need the MV3 service worker entry"
         )
-        assert "scripts" in manifest["background"], (
-            "Firefox builds need the MV3 background scripts entry alongside it"
+        assert "scripts" not in manifest["background"], (
+            "background.scripts is MV2-only and triggers the Chrome MV3 warning; "
+            "Firefox uses manifest.firefox.json instead"
         )
-        assert "background.js" in manifest["background"]["scripts"]
+        assert "alarms" in manifest.get("permissions", []), (
+            "the MV3 service worker needs chrome.alarms for periodic config sync; "
+            "a setInterval does not survive worker suspension"
+        )
         assert "browser_specific_settings" in manifest
         assert "gecko" in manifest["browser_specific_settings"]
         assert manifest["browser_specific_settings"]["gecko"].get("id") == "my-idm@local"
@@ -870,8 +879,11 @@ class TestBrowserExtensionFiles:
         with open(firefox_manifest_path, "r", encoding="utf-8") as f:
             ff_manifest = json.load(f)
         assert ff_manifest.get("manifest_version") == 3
-        assert "scripts" in ff_manifest.get("background", {}), (
-            "the Firefox-only manifest must not declare a service_worker"
+        assert ff_manifest.get("background", {}).get("scripts") == ["background.js"], (
+            "Firefox MV3 uses a background scripts event page"
+        )
+        assert "alarms" in ff_manifest.get("permissions", []), (
+            "Firefox also needs the alarms permission for periodic config sync"
         )
         assert "service_worker" not in ff_manifest.get("background", {}), (
             "Firefox rejects MV3 service_worker; it must live only in manifest.json"

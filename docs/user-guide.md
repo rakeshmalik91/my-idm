@@ -587,7 +587,8 @@ My-IDM includes an unpacked Manifest V3 browser extension that automatically int
 #### For Mozilla Firefox:
 - **Temporary Session (Quick Testing)**:
   1. Open Firefox and navigate to `about:debugging#/runtime/this-firefox` (or click **"🦊 Copy about:debugging"** in My-IDM Preferences).
-  2. Click **Load Temporary Add-on...** and select `manifest.json` inside the `browser_extension/` directory.
+  2. In My-IDM Preferences ➔ Browser Integration, click **"📦 Package Firefox Add-on (.xpi)"** to generate `my-idm-firefox.xpi` (it carries the Firefox manifest; do not load the Chromium `manifest.json` directly into Firefox).
+  3. Click **Load Temporary Add-on...** and select the generated `my-idm-firefox.xpi`.
   3. *Note: Mozilla Firefox purges temporary add-ons on browser restart by design.*
 - **Permanent Installation (Retained Across Restarts)**:
   1. In My-IDM Preferences ➔ Browser Integration, click **"📦 Package Firefox Add-on (.xpi)"** to generate `my-idm-firefox.xpi`.

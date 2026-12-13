@@ -3951,9 +3951,9 @@ class SettingsDialog(QDialog):
 
         firefox_instructions = (
             "<p style='line-height: 1.6; margin: 0;'>"
-            "1. <i>Session Only (Temporary):</i> Navigate to <a href='about:debugging#/runtime/this-firefox' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>about:debugging#/runtime/this-firefox</a> "
-            "&nbsp;<span style='color: #8fa0b5; font-size: 11px;'>[click to copy URL]</span>, click <b>Load Temporary Add-on...</b>, and select <a href='copy:manifest_path' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>manifest.json</a> "
-            "&nbsp;<span style='color: #8fa0b5; font-size: 11px;'>[click to copy manifest path]</span>.<br>"
+            "1. <i>Session Only (Temporary):</i> Click <b>📦 Package Firefox Add-on (.xpi)</b> below, navigate to <a href='about:debugging#/runtime/this-firefox' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>about:debugging#/runtime/this-firefox</a> "
+            "&nbsp;<span style='color: #8fa0b5; font-size: 11px;'>[click to copy URL]</span>, click <b>Load Temporary Add-on...</b>, and select <a href='copy:xpi_path' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>my-idm-firefox.xpi</a> "
+            "&nbsp;<span style='color: #8fa0b5; font-size: 11px;'>[click to copy .xpi path]</span> (the packaged .xpi carries the Firefox manifest; the Chromium manifest.json must not be loaded into Firefox).<br>"
             "<span style='color: #ffb86c;'><i>⚠️ Note: Firefox removes temporary extensions on browser restart by design.</i></span><br>"
             "2. <i>Permanent Installation (Retained Across Restarts):</i> In Developer/ESR/Nightly/Floorp, toggle <a href='xpinstall.signatures.required' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>xpinstall.signatures.required</a> "
             "&nbsp;<span style='color: #8fa0b5; font-size: 11px;'>[click to copy]</span> to <b>false</b> in <a href='about:config' style='color: #ff9d00; text-decoration: underline; font-weight: bold;'>about:config</a> "
@@ -4018,8 +4018,6 @@ class SettingsDialog(QDialog):
 
         if text == "extension_path":
             text = str(self._get_extension_dir())
-        elif text == "manifest_path":
-            text = str(self._get_extension_dir() / "manifest.json")
         elif text == "xpi_path":
             text = str(self._get_extension_dir() / "my-idm-firefox.xpi")
 
