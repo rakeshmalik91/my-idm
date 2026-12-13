@@ -45,9 +45,6 @@
                     Description="My-IDM download manager"
                     Target="[INSTALLDIR]my-idm.exe"
                     WorkingDirectory="INSTALLDIR" />
-          <RemoveFolder Id="RemoveDesktopShortcutFolder"
-                        Directory="DesktopFolder"
-                        On="uninstall" />
           <RegistryValue Root="HKCU" Key="Software\My-IDM" Name="desktop-shortcut"
                          Type="string" Value="" KeyPath="yes" />
         </Component>
