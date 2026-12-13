@@ -100,6 +100,66 @@ def find_pythonw_executable() -> str:
     return sys.executable
 
 
+# -- bundled animepahe-downloader executable -----------------------------------
+#
+# Release builds ship animepahe-downloader as frozen executables next to
+# my-idm.exe (scripts/release.bat stages them under an animepahe-downloader/
+# folder). An installed My-IDM has no Python checkout to run, so the launchers
+# prefer those executables whenever they are present and fall back to the
+# historical `python <repo>/animepahe_download.py` shape only when they are
+# not - which keeps a source checkout behaving exactly as before.
+ANIMEPAHE_CLI_EXE = "animepahe-downloader"
+ANIMEPAHE_GUI_EXE = "animepahe-downloader-gui"
+
+
+def _exe_name(stem: str) -> str:
+    return f"{stem}.exe" if sys.platform == "win32" else stem
+
+
+def _bundled_animepahe_dir() -> Optional[Path]:
+    """Directory holding the shipped animepahe executables, or None.
+
+    Only a frozen My-IDM has a bundle to find: in a source checkout
+    ``sys.executable`` is the interpreter and its directory is not an install
+    layout, so probing it could shadow the configured repo by accident.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    candidates = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "animepahe-downloader")
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "animepahe-downloader")
+    candidates.append(exe_dir)
+    for candidate in candidates:
+        if (candidate / _exe_name(ANIMEPAHE_CLI_EXE)).is_file() or (
+            candidate / _exe_name(ANIMEPAHE_GUI_EXE)
+        ).is_file():
+            return candidate
+    return None
+
+
+def _find_bundled_executable(repo: Optional[str], stem: str) -> Optional[Path]:
+    """The shipped animepahe executable for *stem*, or None to use Python.
+
+    A configured repo containing the executable wins - that is a user
+    pointing My-IDM at a release layout on purpose. Otherwise the bundle
+    beside this (frozen) My-IDM executable is the installed default.
+    """
+    name = _exe_name(stem)
+    if repo:
+        candidate = Path(repo) / name
+        if candidate.is_file():
+            return candidate
+    bundled = _bundled_animepahe_dir()
+    if bundled is not None:
+        candidate = bundled / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def get_child_pids(parent_pid: int) -> set[int]:
     """Recursively retrieves all child process PIDs spawned by parent_pid on Windows."""
     child_pids: set[int] = set()
@@ -215,18 +275,28 @@ def launch_animepahe_cli(
     Optionally targets a specific anime URL, custom title / folder name, and episode range.
     """
     repo = config.get_effective_repo_path()
-    if not repo or not os.path.isdir(repo):
-        msg = f"AnimePahe repository directory does not exist: '{config.animepahe_repo_path}'"
-        log.warning(msg)
-        return False, msg, None
+    exe = _find_bundled_executable(repo, ANIMEPAHE_CLI_EXE)
 
-    script = Path(repo) / "animepahe_download.py"
-    if not script.is_file():
-        msg = f"animepahe_download.py not found in {repo}"
-        log.warning(msg)
-        return False, msg, None
+    script = Path(repo) / "animepahe_download.py" if repo else None
+    if exe is None:
+        if not repo or not os.path.isdir(repo):
+            msg = f"AnimePahe repository directory does not exist: '{config.animepahe_repo_path}'"
+            log.warning(msg)
+            return False, msg, None
+        if not script.is_file():
+            msg = (
+                f"animepahe_download.py not found in {repo} "
+                "(and no bundled animepahe-downloader executable)"
+            )
+            log.warning(msg)
+            return False, msg, None
 
-    cmd = [sys.executable, "-u", str(script), "--my-idm"]
+    if exe is not None:
+        cmd = [str(exe), "--my-idm"]
+        cwd = str(exe.parent)
+    else:
+        cmd = [sys.executable, "-u", str(script), "--my-idm"]
+        cwd = repo
     if my_idm_dir:
         cmd.extend(["--my-idm-dir", str(my_idm_dir)])
     if title and title.strip():
@@ -269,7 +339,7 @@ def launch_animepahe_cli(
 
             proc = subprocess.Popen(
                 cmd,
-                cwd=repo,
+                cwd=cwd,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
@@ -291,12 +361,13 @@ def launch_animepahe_gui(config: ExternalToolsConfig) -> Tuple[bool, str]:
     Launch AnimePahe desktop GUI detached from My-IDM process.
     """
     repo = config.get_effective_repo_path()
-    if not repo or not os.path.isdir(repo):
+    gui_exe = _find_bundled_executable(repo, ANIMEPAHE_GUI_EXE)
+    if gui_exe is None and (not repo or not os.path.isdir(repo)):
         msg = f"AnimePahe repository directory does not exist: '{config.animepahe_repo_path}'"
         log.warning(msg)
         return False, msg
 
-    run_pyw = Path(repo) / "run.pyw"
+    run_pyw = Path(repo) / "run.pyw" if repo else Path("run.pyw")
     gui_py = Path(repo) / "gui.py"
     run_bat = Path(repo) / "run_gui.bat"
 
@@ -312,6 +383,19 @@ def launch_animepahe_gui(config: ExternalToolsConfig) -> Tuple[bool, str]:
     spawn_kwargs = background_kwargs(new_process_group=True)
 
     try:
+        if gui_exe is not None:
+            subprocess.Popen(
+                [str(gui_exe)],
+                cwd=str(gui_exe.parent),
+                **spawn_kwargs,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            msg = f"Launched AnimePahe GUI via bundled executable ({gui_exe.name})"
+            log.info(msg)
+            return True, msg
+
         if run_pyw.is_file():
             cmd = [pythonw, str(run_pyw)]
             subprocess.Popen(

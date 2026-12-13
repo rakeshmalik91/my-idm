@@ -1198,6 +1198,55 @@ class TestAnimePaheArgumentAssembly(unittest.TestCase):
         self.assertIsNone(proc)
         self.assertIn("Failed to launch", message)
 
+    def test_a_bundled_executable_in_the_repo_replaces_the_python_launch(self):
+        """Release layout: the directory holds the frozen CLI, not the .py.
+
+        The argv must drop the interpreter and the script path - an installed
+        My-IDM has no Python to run them with - and the working directory
+        becomes the executable's own directory, as it was the repo's.
+        """
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_CLI_EXE)
+        (self.repo / exe_name).write_text("# stub exe\n")
+        (self.repo / "animepahe_download.py").unlink()
+        with patch.object(subprocess, "Popen") as popen:
+            ok, message, proc = external_tools.launch_animepahe_cli(self.config)
+        self.assertTrue(ok, message)
+        cmd = popen.call_args.args[0]
+        self.assertTrue(cmd[0].endswith(exe_name), cmd)
+        self.assertEqual(cmd[1:], ["--my-idm", "-y"])
+        self.assertEqual(
+            popen.call_args.kwargs["cwd"], str(self.repo),
+            "the executable must run from its own directory, like the repo launch did",
+        )
+
+    def test_a_bundled_executable_wins_over_the_python_script(self):
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_CLI_EXE)
+        (self.repo / exe_name).write_text("# stub exe\n")
+        _, _, _, cmd = self._launch()
+        self.assertTrue(cmd[0].endswith(exe_name), cmd)
+        self.assertNotIn("-u", cmd)
+
+    def test_the_frozen_bundle_is_used_when_no_repo_is_configured(self):
+        """An installed My-IDM with no checkout anywhere must still launch.
+
+        The bundle beside the frozen executable is the installed default, so
+        it is consulted even when neither a configured path nor an
+        auto-detected checkout exists.
+        """
+        bundle = Path(self._tmp.name) / "install" / "animepahe-downloader"
+        bundle.mkdir(parents=True)
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_CLI_EXE)
+        (bundle / exe_name).write_text("# stub exe\n")
+        self.config.animepahe_repo_path = ""
+        with patch.object(ExternalToolsConfig, "get_effective_repo_path", return_value=""), \
+             patch.object(external_tools, "_bundled_animepahe_dir", return_value=bundle), \
+             patch.object(subprocess, "Popen") as popen:
+            ok, message, proc = external_tools.launch_animepahe_cli(self.config)
+        self.assertTrue(ok, message)
+        cmd = popen.call_args.args[0]
+        self.assertTrue(cmd[0].endswith(exe_name), cmd)
+        self.assertEqual(popen.call_args.kwargs["cwd"], str(bundle))
+
     def test_a_repo_without_the_script_is_rejected(self):
         (self.repo / "animepahe_download.py").unlink()
         ok, message, proc = external_tools.launch_animepahe_cli(self.config)
@@ -1280,6 +1329,29 @@ class TestAnimePaheGuiLaunch(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("run.pyw", message)
         self.assertIn("run.pyw", str(popen.call_args.args[0]))
+
+    def test_a_bundled_gui_executable_wins_over_run_pyw(self):
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_GUI_EXE)
+        self._entry(exe_name)
+        self._entry("run.pyw")
+        with patch.object(subprocess, "Popen") as popen:
+            ok, message = external_tools.launch_animepahe_gui(self.config)
+        self.assertTrue(ok, message)
+        self.assertIn(exe_name, message)
+        self.assertTrue(popen.call_args.args[0][0].endswith(exe_name))
+
+    def test_the_frozen_gui_bundle_is_used_when_no_repo_is_configured(self):
+        bundle = Path(self._tmp.name) / "install" / "animepahe-downloader"
+        bundle.mkdir(parents=True)
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_GUI_EXE)
+        (bundle / exe_name).write_text("# stub exe\n")
+        self.config.animepahe_repo_path = ""
+        with patch.object(ExternalToolsConfig, "get_effective_repo_path", return_value=""), \
+             patch.object(external_tools, "_bundled_animepahe_dir", return_value=bundle), \
+             patch.object(subprocess, "Popen") as popen:
+            ok, message = external_tools.launch_animepahe_gui(self.config)
+        self.assertTrue(ok, message)
+        self.assertTrue(popen.call_args.args[0][0].endswith(exe_name))
 
     def test_gui_py_is_the_second_choice(self):
         self._entry("gui.py")

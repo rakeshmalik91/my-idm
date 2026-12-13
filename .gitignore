@@ -240,3 +240,6 @@ backlog.txt
 /*_test.txt
 /test_*.txt
 /_*
+
+# Release script tool downloads (scripts/release.bat)
+.release-tools/
