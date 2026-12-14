@@ -646,6 +646,50 @@ class _RightClickGuard(QObject):
         return super().eventFilter(watched, event)
 
 
+class _TransientStatusLabel(QLabel):
+    """Status bar message label that never crowds permanent footer widgets.
+
+    Long messages (such as magnet URLs from clipboard capture) are clipped to
+    the available stretch space via ``QSizePolicy.Ignored`` instead of pushing
+    footer controls off-screen, auto-clear back to ``"Ready"`` after a short
+    timeout, and can also be dismissed immediately by clicking.
+    """
+
+    DEFAULT_TIMEOUT_MS = 8000
+
+    def __init__(self, text: str = "Ready", parent=None, timeout_ms: int = DEFAULT_TIMEOUT_MS):
+        super().__init__(text, parent)
+        self._default_text = text
+        self._timeout_ms = max(0, int(timeout_ms))
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        self._clear_timer = QTimer(self)
+        self._clear_timer.setSingleShot(True)
+        self._clear_timer.timeout.connect(self.clear_transient)
+
+    def clear_transient(self) -> None:
+        self.setText(self._default_text)
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt naming
+        super().setText(text)
+        if text and text != self._default_text:
+            self.setToolTip(f"{text}\n(Click to dismiss)")
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            if self._timeout_ms > 0:
+                self._clear_timer.start(self._timeout_ms)
+        else:
+            self._clear_timer.stop()
+            self.setToolTip("")
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def mousePressEvent(self, event):  # noqa: N802 - Qt naming
+        if event.button() == Qt.MouseButton.LeftButton and self.text() != self._default_text:
+            self.clear_transient()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class _DisabledCaptureActionGuard(QObject):
     """Show an alert when the user left-clicks a disabled lock-key-controlled tray item."""
 
@@ -1745,7 +1789,7 @@ class MainWindow(QMainWindow):
         menubar.setCornerWidget(self._bw_warning_btn, Qt.Corner.TopRightCorner)
 
     def _setup_statusbar(self):
-        self._status_label = QLabel("Ready")
+        self._status_label = _TransientStatusLabel("Ready")
         self._speed_label = QLabel("")
         self._speed_label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._speed_label.customContextMenuRequested.connect(self._show_speed_context_menu)

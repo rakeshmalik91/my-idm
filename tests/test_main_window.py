@@ -1141,6 +1141,44 @@ class TestMainWindowTableAndInteractions(_MainWindowTestCase):
         self.assertEqual(fake.set_calls, [])
         self.assertEqual(self.win._status_label.text(), "sentinel")
 
+    def test_status_label_auto_clears_dismisses_on_click_and_never_crowds_footer(self):
+        """Long footer logs must not push footer buttons off-screen, auto-clear, and dismiss on click."""
+        from PySide6.QtWidgets import QSizePolicy
+
+        lbl = self.win._status_label
+        self.assertEqual(lbl.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Ignored)
+
+        long_msg = "📋 Clipboard capture added magnet:?xt=urn:btih:" + ("a" * 300)
+        lbl.setText(long_msg)
+        self.assertEqual(lbl.text(), long_msg)
+        self.assertTrue(lbl._clear_timer.isActive())
+        self.assertIn("Click to dismiss", lbl.toolTip())
+
+        # Permanent footer controls stay within the window width
+        self.win.show()
+        QApplication.processEvents()
+        self.assertLessEqual(
+            self.win._count_label.geometry().right(),
+            self.win.statusBar().width(),
+        )
+
+        # Clicking the transient label dismisses it immediately back to Ready
+        pos = QPointF(4, 4)
+        ev = QMouseEvent(
+            QEvent.Type.MouseButtonPress, pos, pos,
+            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        lbl.mousePressEvent(ev)
+        self.assertEqual(lbl.text(), "Ready")
+        self.assertFalse(lbl._clear_timer.isActive())
+        self.assertEqual(lbl.toolTip(), "")
+
+        # Timer timeout also resets back to Ready
+        lbl.setText("Temporary log")
+        lbl._clear_timer.timeout.emit()
+        self.assertEqual(lbl.text(), "Ready")
+
     def test_main_window_receives_filename_resolved(self):
         """MainWindow updates model when manager emits filename_resolved."""
         entry = DownloadEntry(
