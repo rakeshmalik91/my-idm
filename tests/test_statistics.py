@@ -2078,6 +2078,98 @@ class TestChartKindToggle(PopupTestCase):
         self.assertTrue(reopened._chart_kind_btn.isChecked())
         self.assertEqual(reopened._chart.chart_kind(), "line")
 
+    def test_chart_hover_shows_bucket_values_in_bar_and_line_modes(self):
+        from PySide6.QtCore import QPointF, QEvent
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QToolTip
+
+        chart = StatsChartWidget()
+        self.addCleanup(chart.deleteLater)
+        chart.resize(520, 200)
+        days = [
+            ("2026-12-12", DownloadStats(2, 100 * MB, 20 * MB, 1)),
+            ("2026-12-13", DownloadStats(1, 50 * MB, 10 * MB, 1)),
+        ]
+        chart.set_days(days)
+        plot = chart._plot_rect()
+
+        # Hover over the second bucket in bar mode
+        bar_pos = QPointF(plot.left() + plot.width() * 0.75, plot.center().y())
+        shown = []
+        with patch.object(QToolTip, "showText", side_effect=lambda _pos, text, _w=None: shown.append(text)), \
+             patch.object(QToolTip, "hideText"):
+            ev = QMouseEvent(
+                QEvent.Type.MouseMove, bar_pos, bar_pos,
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+            )
+            chart.mouseMoveEvent(ev)
+            self.assertEqual(chart._hover_index, 1)
+            self.assertIn("2026-12-13", shown[-1])
+            self.assertIn("Downloaded:", shown[-1])
+            self.assertIn("Uploaded:", shown[-1])
+            self.assertFalse(paint(chart).isNull())
+
+            # Line mode + cumulative
+            chart.set_chart_kind("line")
+            chart.set_cumulative(True)
+            line_pos = QPointF(plot.right() - 1.0, plot.center().y())
+            ev2 = QMouseEvent(
+                QEvent.Type.MouseMove, line_pos, line_pos,
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+            )
+            chart.mouseMoveEvent(ev2)
+            self.assertEqual(chart._hover_index, 1)
+            self.assertIn("(Cumulative)", shown[-1])
+            self.assertFalse(paint(chart).isNull())
+
+            # Outside plot clears hover
+            out_pos = QPointF(5.0, 5.0)
+            ev_out = QMouseEvent(
+                QEvent.Type.MouseMove, out_pos, out_pos,
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+            )
+            chart.mouseMoveEvent(ev_out)
+            self.assertIsNone(chart._hover_index)
+
+            # Qt's delayed QEvent.ToolTip inside the plot must keep showing the bucket value
+            from PySide6.QtGui import QHelpEvent
+            help_ev = QHelpEvent(
+                QEvent.Type.ToolTip,
+                bar_pos.toPoint(),
+                chart.mapToGlobal(bar_pos.toPoint()),
+            )
+            self.assertTrue(chart.event(help_ev))
+            self.assertIn("2026-12-13", shown[-1])
+
+    def test_sparkline_hover_shows_rate_at_point(self):
+        from PySide6.QtCore import QPointF, QEvent
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QToolTip
+
+        w = SparklineWidget()
+        self.addCleanup(w.deleteLater)
+        w.resize(300, 80)
+        w.add_sample(1024)
+        w.add_sample(4096)
+        w.add_sample(2048)
+
+        shown = []
+        with patch.object(QToolTip, "showText", side_effect=lambda _pos, text, _w=None: shown.append(text)), \
+             patch.object(QToolTip, "hideText"):
+            mid_pos = QPointF(150.0, 40.0)
+            ev = QMouseEvent(
+                QEvent.Type.MouseMove, mid_pos, mid_pos,
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+            )
+            w.mouseMoveEvent(ev)
+            self.assertEqual(w._hover_index, 1)
+            self.assertIn("-1s:", shown[-1])
+            self.assertIn("4.0 KiB/s", shown[-1])
+            self.assertFalse(paint(w).isNull())
+
+            w.leaveEvent(QEvent(QEvent.Type.Leave))
+            self.assertIsNone(w._hover_index)
+
     def test_a_stale_stored_kind_is_ignored(self):
         self.db.set_ui_state(
             StatisticsPopup.UI_STATE_KEY, {"width": 700, "height": 500, "chart_kind": "pie"}

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from typing import Optional, Sequence
 
 import humanize
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QTabWidget,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -74,8 +75,10 @@ class StatsChartWidget(QWidget):
         self._bucket = "day"
         self._cumulative = False
         self._chart_kind = self.DEFAULT_CHART_KIND
+        self._hover_index: Optional[int] = None
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setMouseTracking(True)
         self._update_tooltip()
 
     def set_cumulative(self, cumulative: bool) -> None:
@@ -119,6 +122,8 @@ class StatsChartWidget(QWidget):
     def set_days(self, days: Sequence[tuple[str, DownloadStats]], bucket: str = "day") -> None:
         self._days = tuple(days)
         self._bucket = bucket if bucket in ("5min", "minute", "hour", "day", "month") else "day"
+        if self._hover_index is not None and self._hover_index >= len(self._days):
+            self._hover_index = None
         self._update_tooltip()
         self.update()
 
@@ -153,6 +158,79 @@ class StatsChartWidget(QWidget):
 
     def bucket(self) -> str:
         return self._bucket
+
+    # -- hover inspection ---------------------------------------------------
+
+    def index_at_pos(self, pos: QPointF) -> Optional[int]:
+        """Return the data bucket index under *pos*, or None if outside the plot."""
+        if not self._days:
+            return None
+        plot = self._plot_rect()
+        if not plot.contains(pos):
+            return None
+        n = len(self._days)
+        if self._chart_kind == "line":
+            if n == 1:
+                return 0
+            step_x = plot.width() / (n - 1)
+            idx = round((pos.x() - plot.left()) / step_x)
+        else:
+            slot = plot.width() / n
+            idx = int((pos.x() - plot.left()) / slot)
+        return max(0, min(n - 1, idx))
+
+    def hover_tooltip_text(self, index: int) -> str:
+        """Format the tooltip text for the bucket at *index*."""
+        display_days = self.display_days()
+        if not (0 <= index < len(display_days)):
+            return ""
+        day, stats = display_days[index]
+        total = stats.downloaded + stats.uploaded
+        header = f"{day} (Cumulative)" if self._cumulative else day
+        lines = [
+            header,
+            f"Downloaded: {_fmt_bytes(stats.downloaded)}",
+            f"Uploaded: {_fmt_bytes(stats.uploaded)}",
+            f"Total: {_fmt_bytes(total)}",
+        ]
+        if not self._cumulative and stats.count > 0:
+            lines.append(f"Downloads: {stats.count} ({stats.completed} completed)")
+        return "\n".join(lines)
+
+    def mouseMoveEvent(self, event):  # noqa: N802 - Qt naming
+        idx = self.index_at_pos(event.position())
+        if idx != self._hover_index:
+            self._hover_index = idx
+            self.update()
+        if idx is not None:
+            QToolTip.showText(
+                event.globalPosition().toPoint(),
+                self.hover_tooltip_text(idx),
+                self,
+            )
+        else:
+            QToolTip.hideText()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):  # noqa: N802 - Qt naming
+        if self._hover_index is not None:
+            self._hover_index = None
+            self.update()
+        QToolTip.hideText()
+        super().leaveEvent(event)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            idx = self.index_at_pos(QPointF(event.pos()))
+            if idx is not None:
+                QToolTip.showText(
+                    event.globalPos(),
+                    self.hover_tooltip_text(idx),
+                    self,
+                )
+                event.accept()
+                return True
+        return super().event(event)
 
     # -- painting -----------------------------------------------------------
 
@@ -207,7 +285,39 @@ class StatsChartWidget(QWidget):
         else:
             self._paint_bars(painter, plot, display_days, peak)
 
+        if self._hover_index is not None and 0 <= self._hover_index < len(display_days):
+            self._paint_hover(painter, plot, display_days, peak, self._hover_index)
+
         painter.end()
+
+    def _paint_hover(self, painter: QPainter, plot: QRectF, display_days, peak: int, index: int) -> None:
+        """Draw a subtle crosshair and highlight on the hovered bucket/point."""
+        n = len(display_days)
+        if self._chart_kind == "line":
+            step_x = plot.width() / max(1, n - 1)
+            cx = plot.left() + index * step_x
+        else:
+            slot = plot.width() / n
+            slot_x = plot.left() + index * slot
+            cx = slot_x + slot / 2.0
+            painter.fillRect(
+                QRectF(slot_x, plot.top(), slot, plot.height()),
+                QColor(255, 255, 255, 18),
+            )
+
+        painter.setPen(QPen(QColor(Colors.TEXT_MUTED), 1, Qt.PenStyle.DashLine))
+        painter.drawLine(QPointF(cx, plot.top()), QPointF(cx, plot.bottom()))
+
+        if self._chart_kind == "line":
+            _day, stats = display_days[index]
+            for val, colour in (
+                (stats.uploaded, QColor(Colors.GREEN)),
+                (stats.downloaded, QColor(Colors.ACCENT)),
+            ):
+                cy = plot.bottom() - (val / peak) * plot.height()
+                painter.setPen(QPen(QColor(Colors.BG_MID), 1.5))
+                painter.setBrush(colour)
+                painter.drawEllipse(QPointF(cx, cy), 4.0, 4.0)
 
     def _paint_grid(self, painter: QPainter, plot: QRectF, peak: int) -> None:
         """Gridlines plus their value labels. Shared by both views, hence shared scale."""
@@ -323,8 +433,10 @@ class SparklineWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._samples: list[int] = []
+        self._hover_index: Optional[int] = None
         self.setMinimumHeight(64)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
 
     def add_sample(self, bytes_per_second: int) -> None:
         self._samples.append(max(0, int(bytes_per_second)))
@@ -340,7 +452,61 @@ class SparklineWidget(QWidget):
 
     def clear(self) -> None:
         self._samples.clear()
+        self._hover_index = None
         self.update()
+
+    def index_at_pos(self, pos: QPointF) -> Optional[int]:
+        """Return the sample index nearest *pos*, or None if there are <2 samples."""
+        if len(self._samples) < 2 or self.peak() <= 0 or self.width() <= 0:
+            return None
+        if not self.rect().contains(pos.toPoint()):
+            return None
+        idx = round((pos.x() / self.width()) * (len(self._samples) - 1))
+        return max(0, min(len(self._samples) - 1, idx))
+
+    def hover_tooltip_text(self, index: int) -> str:
+        """Format the tooltip text for the speed sample at *index*."""
+        if not (0 <= index < len(self._samples)):
+            return ""
+        val = self._samples[index]
+        ago = len(self._samples) - 1 - index
+        when = "Now" if ago == 0 else f"-{ago}s"
+        return f"{when}: {_fmt_rate(val)}"
+
+    def mouseMoveEvent(self, event):  # noqa: N802 - Qt naming
+        idx = self.index_at_pos(event.position())
+        if idx != self._hover_index:
+            self._hover_index = idx
+            self.update()
+        if idx is not None:
+            QToolTip.showText(
+                event.globalPosition().toPoint(),
+                self.hover_tooltip_text(idx),
+                self,
+            )
+        else:
+            QToolTip.hideText()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):  # noqa: N802 - Qt naming
+        if self._hover_index is not None:
+            self._hover_index = None
+            self.update()
+        QToolTip.hideText()
+        super().leaveEvent(event)
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            idx = self.index_at_pos(QPointF(event.pos()))
+            if idx is not None:
+                QToolTip.showText(
+                    event.globalPos(),
+                    self.hover_tooltip_text(idx),
+                    self,
+                )
+                event.accept()
+                return True
+        return super().event(event)
 
     def paintEvent(self, event):  # noqa: N802 - Qt naming
         painter = QPainter(self)
@@ -387,6 +553,13 @@ class SparklineWidget(QWidget):
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
             f"peak {_fmt_rate(peak)}",
         )
+        if self._hover_index is not None and 0 <= self._hover_index < len(points):
+            pt = points[self._hover_index]
+            painter.setPen(QPen(QColor(Colors.TEXT_MUTED), 1, Qt.PenStyle.DashLine))
+            painter.drawLine(QPointF(pt.x(), 0), QPointF(pt.x(), self.height()))
+            painter.setPen(QPen(QColor(Colors.BG_MID), 1.5))
+            painter.setBrush(QColor(Colors.ACCENT))
+            painter.drawEllipse(pt, 3.5, 3.5)
         painter.end()
 
 
