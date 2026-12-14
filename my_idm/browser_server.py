@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Optional, TYPE_CHECKING, Union
+from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 
@@ -35,6 +37,28 @@ def is_capturable_url(url: str) -> bool:
         return False
     scheme = url.split("://", 1)[0].split(":", 1)[0].strip().lower()
     return scheme in CAPTURABLE_SCHEMES
+
+
+_BROWSER_STREAM_PATH_RE = re.compile(r"/_stream/[^/?#]+", re.IGNORECASE)
+
+
+def is_browser_stream_url(url: str) -> bool:
+    """True for Service-Worker-backed in-browser stream URLs (e.g. WebRTC P2P ``/_stream/<id>``).
+
+    These use ``https://`` so a scheme check accepts them, yet the file does not exist on
+    the origin server: a Service Worker inside the browser tab synthesizes the response from
+    a WebRTC DataChannel or JS ReadableStream. Fetching the URL from Python bypasses the
+    Service Worker and downloads a tiny HTML shell or 403/404 instead of the real file.
+    """
+    if not url or not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    return bool(_BROWSER_STREAM_PATH_RE.search(parsed.path or ""))
 
 
 class BrowserServer:
@@ -279,6 +303,21 @@ class BrowserServer:
                         f"Cannot capture '{url[:80]}': only http, https and magnet URLs can "
                         "be downloaded outside the browser. This page handed us a "
                         "browser-internal URL, so the browser should download it natively."
+                    ),
+                },
+                status=200,
+                headers=self._cors_headers(),
+            )
+
+        if is_browser_stream_url(url):
+            return web.json_response(
+                {
+                    "status": "ignored",
+                    "reason": "browser_stream_url",
+                    "message": (
+                        f"Cannot capture '{url[:80]}': this is an in-browser Service Worker "
+                        "stream (such as a peer-to-peer WebRTC transfer) that only exists "
+                        "inside the browser tab, so the browser must download it natively."
                     ),
                 },
                 status=200,

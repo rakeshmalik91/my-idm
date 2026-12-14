@@ -354,6 +354,15 @@ persisted beside the chart kind in the same UI state, so the chosen view survive
 It is a viewing change too: the underlying series is untouched, which is what lets the two
 views be compared without re-querying.
 
+#### Hover inspection (`StatsChartWidget` & `SparklineWidget`)
+
+Both charts enable mouse tracking and draw a vertical dashed crosshair + point/bucket highlight
+under the cursor, showing the exact value at that point via `QToolTip.showText` (bucket label,
+`Downloaded`, `Uploaded`, `Total`, and download counts on `StatsChartWidget` in both bar/line and
+grouped/cumulative modes; relative age `Now`/`-Ns` and rate on `SparklineWidget`). Both widgets
+override `event()` to intercept `QEvent.Type.ToolTip` inside the plot area so Qt's delayed static
+`widget.toolTip()` never overwrites the live data-point tooltip.
+
 ### 4.3 Tier 2 — live speed chart
 
 While the Stats tab is open, a `QTimer` at 1 Hz samples the manager's aggregate rate and

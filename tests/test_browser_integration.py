@@ -1350,3 +1350,44 @@ class TestBrowserServerSizeFilterAndProbe:
 
         asyncio.run(_run())
         assert_port_released(test_port, "magnet link test")
+
+    def test_browser_stream_url_is_ignored_so_browser_downloads_p2p_stream(self):
+        from my_idm.browser_server import is_browser_stream_url
+
+        stream_url = "https://app.altersend.com/_stream/b97e39c0-7b5c-4298-b92d-0b10f6775178"
+        assert is_browser_stream_url(stream_url)
+        assert not is_browser_stream_url("https://example.com/archive.zip")
+        assert not is_browser_stream_url("https://example.com/_stream/")
+
+        mock_manager = MagicMock()
+        test_port = free_tcp_port()
+
+        async def _run():
+            cfg = BrowserIntegrationConfig(enabled=True, port=test_port, min_file_size_kb=100)
+            server = BrowserServer(mock_manager, cfg)
+            assert await server.start() is True
+            try:
+                async with aiohttp.ClientSession() as session:
+                    payload = {
+                        "url": stream_url,
+                        "filename": "archive.zip",
+                        "total_bytes": 150 * 1024 * 1024,
+                    }
+                    async with session.post(f"http://127.0.0.1:{test_port}/add", json=payload) as resp:
+                        assert resp.status == 200
+                        data = await resp.json()
+                        assert data["status"] == "ignored"
+                        assert data["reason"] == "browser_stream_url"
+                mock_manager.add_download_from_browser.assert_not_called()
+            finally:
+                await server.stop()
+
+        asyncio.run(_run())
+        assert_port_released(test_port, "browser stream url test")
+
+    def test_extension_background_js_skips_browser_stream_urls(self):
+        bg_js = (Path(__file__).resolve().parent.parent / "browser_extension" / "background.js").read_text(
+            encoding="utf-8"
+        )
+        assert "function isBrowserStreamUrl(" in bg_js
+        assert "isBrowserStreamUrl(downloadUrl)" in bg_js

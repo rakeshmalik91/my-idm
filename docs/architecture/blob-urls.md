@@ -78,8 +78,9 @@ My-IDM implements the following policy across the browser extension, local serve
 
 1. **Browser Extension Graceful Fallback**:
    - `isCapturableUrl()` in `background.js` verifies schemes against `["http:", "https:", "magnet:"]`.
-   - `blob:` URLs bypass external interception and are downloaded natively by the browser.
-   - The extension popup logs the skip via `recordSkip("unsupported_url_scheme")` with a clear explanation for the user.
+   - `isBrowserStreamUrl()` in `background.js` (and `is_browser_stream_url()` in `browser_server.py`) also excludes Service-Worker-backed in-browser P2P/StreamSaver URLs (`/_stream/<id>`, e.g. `app.altersend.com/_stream/...`), which use `https://` but only exist inside the browser tab's Service Worker.
+   - `blob:` and `/_stream/` URLs bypass external interception and are downloaded natively by the browser.
+   - The extension popup logs the skip via `recordSkip(...)` (`unsupported_url_scheme` / `browser_stream_url`) with a clear explanation for the user.
 2. **Global Clipboard Filter**:
    - The global clipboard listener explicitly rejects `blob:` URLs, preventing non-actionable error entries from being queued in the download list.
 3. **Streaming Media Capture Alternative**:

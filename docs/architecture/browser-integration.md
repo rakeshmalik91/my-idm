@@ -88,6 +88,12 @@ Receives intercepted download payloads from the browser extension.
   Each carries a distinct `reason`:
   - `unsupported_url_scheme` — `blob:`, `data:`, `javascript:` and friends have no external
     transport, so queuing one only makes the user wait out the retry ladder.
+  - `browser_stream_url` — Service-Worker-backed in-browser streams (`/_stream/<id>`, e.g.
+    WebRTC peer-to-peer transfers like Altersend). They use `https://` so a scheme check accepts
+    them, yet the file only exists inside the browser tab's Service Worker; fetching the URL
+    from Python bypasses the Service Worker and downloads a tiny HTML shell or 403/404. Both
+    `background.js` (`isBrowserStreamUrl`) and `browser_server.py` (`is_browser_stream_url`)
+    decline them so the browser downloads the stream natively.
   - `file_size_below_minimum` — probed size is below `min_file_size_kb`.
   - `unknown_size` — a minimum is configured but the size could not be determined: the extension
     usually reports `totalBytes: 0` at `onDeterminingFilename` time, and a chunked or

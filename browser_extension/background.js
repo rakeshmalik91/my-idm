@@ -195,6 +195,21 @@ function isCapturableUrl(url) {
   return CAPTURABLE_SCHEMES.some((scheme) => lower.startsWith(scheme));
 }
 
+// Service-Worker-backed in-browser stream URLs (e.g. WebRTC P2P transfers like
+// Altersend `/_stream/<uuid>` or StreamSaver) only exist inside the browser's
+// Service Worker: an external HTTP client hits the origin server and gets a
+// tiny HTML shell or 403/404 instead of the streamed file.
+function isBrowserStreamUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return /\/_stream\/[^/?#]+/i.test(parsed.pathname || "");
+  } catch (e) {
+    return false;
+  }
+}
+
 // Record a declined capture so the popup can explain it.
 //
 // A skip is otherwise completely invisible: Chrome downloads the file itself, so the only
@@ -221,6 +236,17 @@ function recordSkip(reason, url) {
 // every other site, and blob URLs come from any page that builds a file in JS.
 function describeUncapturable(url) {
   const raw = String(url || "");
+  if (isBrowserStreamUrl(raw)) {
+    let origin = "";
+    try {
+      origin = new URL(raw).origin;
+    } catch (e) {}
+    return (
+      `${origin ? origin + " started" : "This page started"} an in-browser Service Worker stream ` +
+      "(such as a peer-to-peer WebRTC transfer). The file only exists inside the browser tab, " +
+      "so Chrome/Firefox must download it natively."
+    );
+  }
   const scheme = (raw.split(":")[0] || "").toLowerCase();
 
   // blob:https://host/path -> https://host
@@ -406,7 +432,7 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
       // the full retry ladder (5s, 10s, 20s, 40s, 60s) before erroring. The Firefox engine
       // below already had this guard; Chrome did not, so the same page was captured on one
       // browser and skipped on the other.
-      if (!isCapturableUrl(downloadUrl)) {
+      if (!isCapturableUrl(downloadUrl) || isBrowserStreamUrl(downloadUrl)) {
         recordSkip(describeUncapturable(downloadUrl), downloadUrl);
         suggest({ filename: item.filename });
         return;
@@ -496,6 +522,10 @@ if (chrome.downloads && chrome.downloads.onDeterminingFilename) {
 
       const downloadUrl = item.finalUrl || item.url || "";
       if (!downloadUrl || !isCapturableUrl(downloadUrl)) return;
+      if (isBrowserStreamUrl(downloadUrl)) {
+        recordSkip(describeUncapturable(downloadUrl), downloadUrl);
+        return;
+      }
       if (downloadUrl.includes("127.0.0.1:19582") || downloadUrl.includes("localhost:19582")) return;
 
       // Extract filename from item or download URL
