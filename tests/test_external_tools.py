@@ -564,7 +564,6 @@ class TestManagerExternalToolsLifecycle(unittest.TestCase):
         mock_proc.terminate.assert_called_once()
         self.assertIsNone(self.manager._animepahe_process)
 
-    @unittest.skipIf(IS_CI, "headless CI crashes on QCoreApplication.processEvents during monitor drain")
     def test_start_and_stop_animepahe_scraper(self):
         status_updates = []
         self.manager.animepahe_status_changed.connect(status_updates.append)
@@ -625,6 +624,7 @@ class TestManagerExternalToolsLifecycle(unittest.TestCase):
             self.assertEqual(kwargs.get("quality"), "720p")
             self.assertEqual(kwargs.get("lang"), "en")
 
+    @unittest.skipIf(IS_CI, "headless CI crashes on QCoreApplication.processEvents during monitor drain")
     def test_manager_animepahe_monitor_polls_backlog_on_completion(self):
         mock_proc = MagicMock()
         mock_proc.poll.return_value = None
