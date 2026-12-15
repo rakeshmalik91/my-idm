@@ -1226,6 +1226,26 @@ class TestAnimePaheArgumentAssembly(unittest.TestCase):
         self.assertTrue(cmd[0].endswith(exe_name), cmd)
         self.assertNotIn("-u", cmd)
 
+    def test_the_macos_bundle_sibling_layout_is_found(self):
+        """A .app frozen exe finds the animepahe folder staged beside the .app.
+
+        Release tarballs/dmg keep animepahe-downloader/ next to my-idm.app
+        (inside-bundle copies would break the bundle seal), so resolution
+        walks exe_dir (= Contents/MacOS) up three levels to the stage root.
+        """
+        stage_root = Path(self._tmp.name) / "stage"
+        macos_dir = stage_root / "my-idm.app" / "Contents" / "MacOS"
+        macos_dir.mkdir(parents=True)
+        bundle = stage_root / "animepahe-downloader"
+        bundle.mkdir(parents=True)
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_CLI_EXE)
+        (bundle / exe_name).write_text("# stub exe\n")
+        fake_exe = str(macos_dir / "my-idm")
+        with patch.object(sys, "frozen", True, create=True), \
+             patch.object(sys, "executable", fake_exe):
+            found = external_tools._bundled_animepahe_dir()
+        self.assertEqual(found, bundle.resolve() if hasattr(bundle, "resolve") else bundle)
+
     def test_the_frozen_bundle_is_used_when_no_repo_is_configured(self):
         """An installed My-IDM with no checkout anywhere must still launch.
 

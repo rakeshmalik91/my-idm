@@ -147,6 +147,12 @@ def _bundled_animepahe_dir() -> Optional[Path]:
     exe_dir = Path(sys.executable).resolve().parent
     candidates.append(exe_dir / "animepahe-downloader")
     candidates.append(exe_dir)
+    # macOS bundle layout: the release tarball/dmg stages the animepahe
+    # folder beside my-idm.app (copying into the signed bundle would break
+    # its seal), i.e. ../../../animepahe-downloader from
+    # .../my-idm.app/Contents/MacOS/my-idm - harmless on Windows/Linux,
+    # where that relative path simply does not exist.
+    candidates.append(exe_dir.parent.parent.parent / "animepahe-downloader")
     for candidate in candidates:
         if _exe_candidate(candidate, ANIMEPAHE_CLI_EXE) is not None or (
             _exe_candidate(candidate, ANIMEPAHE_GUI_EXE) is not None

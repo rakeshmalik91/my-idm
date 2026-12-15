@@ -404,15 +404,23 @@ jobs:
           mkdir -p "$stageTop"
           cp -r dist/build-myidm/my-idm.app "$stageTop/"
           app="$stageTop/my-idm.app"
+          # The AnimePahe bundle sits BESIDE the .app, not inside it:
+          # copying into Contents/MacOS after PyInstaller's build-time
+          # signing would break the bundle seal. external_tools probes
+          # <stage>/animepahe-downloader from the frozen executable path
+          # (.../my-idm.app/Contents/MacOS/my-idm -> ../../../).
           if [ -n "${AP_STAGE:-}" ]; then
-            mkdir -p "$app/Contents/MacOS/animepahe-downloader"
-            cp -r "$AP_STAGE"/. "$app/Contents/MacOS/animepahe-downloader/"
+            mkdir -p "$stageTop/animepahe-downloader"
+            cp -r "$AP_STAGE"/. "$stageTop/animepahe-downloader/"
           fi
           cp LICENSE "$stageTop/LICENSE.txt"
-          # Ad-hoc signature so macOS does not report the app as "damaged".
-          # (Not notarized: first launch still needs right-click -> Open.)
+          # PyInstaller ad-hoc signs the .app bundle at build time. Do NOT
+          # re-sign with --deep here: that corrupts the sealed resources
+          # (dist-info dirs under Contents/Frameworks) and codesign then
+          # rejects the bundle. Just strip quarantine attrs and verify
+          # PyInstaller's own signature. (Not notarized: first launch
+          # still needs right-click -> Open.)
           xattr -cr "$app" || true
-          codesign --force --deep --sign - "$app"
           codesign --verify "$app"
           tar -czf "dist/${base}.tar.gz" -C "$stageTop" .
           ln -s /Applications "$stageTop/Applications"
