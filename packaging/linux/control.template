@@ -1,0 +1,13 @@
+Package: my-idm
+Version: __VERSION__
+Section: net
+Priority: optional
+Architecture: __ARCH__
+Maintainer: Rakesh Malik
+Homepage: https://github.com/rakeshmalik91/my-idm
+Depends: __DEPENDS__
+Description: My-IDM download manager
+ Fast multi-connection download manager for HTTP(S), torrents and video,
+ with a browser-capture extension, clipboard and browser watching, and
+ a scheduler. This package bundles the AnimePahe Downloader
+ executables under /opt/my-idm/animepahe-downloader.

@@ -116,6 +116,21 @@ def _exe_name(stem: str) -> str:
     return f"{stem}.exe" if sys.platform == "win32" else stem
 
 
+def _exe_candidate(base: Path, stem: str) -> Optional[Path]:
+    """The executable for *stem* under *base*, or None if not present.
+
+    Besides the plain file, a macOS app bundle is accepted: PyInstaller's
+    windowed macOS GUI build ships as ``<stem>.app/Contents/MacOS/<stem>``.
+    """
+    direct = base / _exe_name(stem)
+    if direct.is_file():
+        return direct
+    bundled_app = base / f"{stem}.app" / "Contents" / "MacOS" / _exe_name(stem)
+    if bundled_app.is_file():
+        return bundled_app
+    return None
+
+
 def _bundled_animepahe_dir() -> Optional[Path]:
     """Directory holding the shipped animepahe executables, or None.
 
@@ -133,9 +148,9 @@ def _bundled_animepahe_dir() -> Optional[Path]:
     candidates.append(exe_dir / "animepahe-downloader")
     candidates.append(exe_dir)
     for candidate in candidates:
-        if (candidate / _exe_name(ANIMEPAHE_CLI_EXE)).is_file() or (
-            candidate / _exe_name(ANIMEPAHE_GUI_EXE)
-        ).is_file():
+        if _exe_candidate(candidate, ANIMEPAHE_CLI_EXE) is not None or (
+            _exe_candidate(candidate, ANIMEPAHE_GUI_EXE) is not None
+        ):
             return candidate
     return None
 
@@ -147,16 +162,13 @@ def _find_bundled_executable(repo: Optional[str], stem: str) -> Optional[Path]:
     pointing My-IDM at a release layout on purpose. Otherwise the bundle
     beside this (frozen) My-IDM executable is the installed default.
     """
-    name = _exe_name(stem)
     if repo:
-        candidate = Path(repo) / name
-        if candidate.is_file():
+        candidate = _exe_candidate(Path(repo), stem)
+        if candidate is not None:
             return candidate
     bundled = _bundled_animepahe_dir()
     if bundled is not None:
-        candidate = bundled / name
-        if candidate.is_file():
-            return candidate
+        return _exe_candidate(bundled, stem)
     return None
 
 

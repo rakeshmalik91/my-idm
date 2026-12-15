@@ -1340,6 +1340,19 @@ class TestAnimePaheGuiLaunch(unittest.TestCase):
         self.assertIn(exe_name, message)
         self.assertTrue(popen.call_args.args[0][0].endswith(exe_name))
 
+    def test_a_macos_app_bundle_gui_executable_is_launched(self):
+        """PyInstaller's windowed macOS GUI build is an .app bundle, not a bare exe."""
+        stem = external_tools.ANIMEPAHE_GUI_EXE
+        macos_exe = (
+            self.repo / f"{stem}.app" / "Contents" / "MacOS" / external_tools._exe_name(stem)
+        )
+        macos_exe.parent.mkdir(parents=True)
+        macos_exe.write_text("# stub mach-o\n")
+        with patch.object(subprocess, "Popen") as popen:
+            ok, message = external_tools.launch_animepahe_gui(self.config)
+        self.assertTrue(ok, message)
+        self.assertTrue(popen.call_args.args[0][0].endswith(str(macos_exe)), popen.call_args)
+
     def test_the_frozen_gui_bundle_is_used_when_no_repo_is_configured(self):
         bundle = Path(self._tmp.name) / "install" / "animepahe-downloader"
         bundle.mkdir(parents=True)

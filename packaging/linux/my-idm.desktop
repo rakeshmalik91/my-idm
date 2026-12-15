@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=My-IDM
+GenericName=Download Manager
+Comment=My-IDM download manager with bundled AnimePahe Downloader
+Exec=my-idm %U
+Icon=my-idm
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=download;torrent;http;youtube;
+StartupNotify=true
+StartupWMClass=my-idm.desktop
