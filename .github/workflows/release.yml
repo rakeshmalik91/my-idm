@@ -236,12 +236,16 @@ jobs:
           set -euo pipefail
           python packaging/make_version_info.py --product my-idm --date "$VERSION" --out build/ver-myidm.txt
           DATA_SEP=":"
-          ICON_ARGS=()
-          VER_ARGS=()
+          # Optional-arg strings, not arrays: macOS ships bash 3.2, where
+          # expanding an empty array under `set -u` is a fatal
+          # "unbound variable" error. These values are single controlled
+          # tokens (no spaces), so unquoted word-splitting below is safe.
+          ICON_ARGS=""
+          VER_ARGS=""
           if [ "$RUNNER_OS" = "Windows" ]; then
             DATA_SEP=";"
-            ICON_ARGS=(--icon packaging/my-idm.ico)
-            VER_ARGS=(--version-file build/ver-myidm.txt)
+            ICON_ARGS="--icon packaging/my-idm.ico"
+            VER_ARGS="--version-file build/ver-myidm.txt"
           fi
           if [ "$RUNNER_OS" = "macOS" ]; then
             # Best-effort .icns for the app bundle from the extension icon.
@@ -257,13 +261,13 @@ jobs:
             cp browser_extension/icons/icon128.png "$iconset/icon_512x512.png" 2>/dev/null || true
             cp browser_extension/icons/icon128.png "$iconset/icon_512x512@2x.png" 2>/dev/null || true
             if iconutil -c icns "$iconset" -o build/my-idm.icns 2>/dev/null; then
-              ICON_ARGS=(--icon build/my-idm.icns)
+              ICON_ARGS="--icon build/my-idm.icns"
             else
               echo "::warning::icns generation failed; app bundle ships without an icon"
             fi
           fi
           python -m PyInstaller --noconfirm --clean --onedir --windowed \
-              --name my-idm "${ICON_ARGS[@]}" "${VER_ARGS[@]}" --paths . \
+              --name my-idm $ICON_ARGS $VER_ARGS --paths . \
               --collect-all yt_dlp --hidden-import libtorrent --collect-data my_idm.resources \
               --add-data "browser_extension${DATA_SEP}browser_extension" \
               --add-data "assets/strip_keywords.txt${DATA_SEP}assets" \
