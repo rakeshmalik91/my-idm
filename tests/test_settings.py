@@ -1871,7 +1871,7 @@ class TestExternalToolsSettings(ConfigIsolationMixin, unittest.TestCase):
              patch("PySide6.QtWidgets.QMessageBox.warning") as mock_warn:
             dlg._on_run_animepahe_cli_from_settings()
             mock_warn.assert_called_once()
-            self.assertEqual(mock_warn.call_args[0][1], "Repository Not Found")
+            self.assertEqual(mock_warn.call_args[0][1], "AnimePahe Not Found")
             mock_mgr.start_animepahe_scraper.assert_not_called()
 
         dlg.close()

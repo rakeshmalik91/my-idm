@@ -2503,13 +2503,24 @@ class SettingsDialog(QDialog):
         ap_layout = QVBoxLayout(ap_group)
         ap_layout.setSpacing(12)
 
-        # 1. Repository Location
-        repo_lbl = QLabel("Repository Location:")
+        # 1. AnimePahe folder override. Blank is the normal release state:
+        # launchers resolve the executable bundled beside My-IDM. A folder
+        # here overrides it only when it contains that executable at its
+        # root; a source checkout is used (via its Python script) only when
+        # no executable resolves anywhere.
+        repo_lbl = QLabel("AnimePahe Folder (optional override):")
         ap_layout.addWidget(repo_lbl)
 
         repo_row = QHBoxLayout()
         self._animepahe_repo_edit = QLineEdit()
-        self._animepahe_repo_edit.setPlaceholderText(r"e.g. D:\Projects\animepahe-downloader")
+        self._animepahe_repo_edit.setPlaceholderText(
+            r"Leave blank for the bundled executable, e.g. D:\Projects\animepahe-downloader"
+        )
+        self._animepahe_repo_edit.setToolTip(
+            "Folder holding the AnimePahe executable (animepahe-downloader[.exe]) "
+            "or a source checkout (animepahe_download.py). Leave blank to use the "
+            "executable bundled with My-IDM."
+        )
         repo_row.addWidget(self._animepahe_repo_edit, 1)
 
         browse_btn = QPushButton("Browse …")
@@ -2517,7 +2528,7 @@ class SettingsDialog(QDialog):
         repo_row.addWidget(browse_btn)
 
         open_folder_btn = QPushButton("📁 Open Folder")
-        open_folder_btn.setToolTip("Open AnimePahe repository directory in File Explorer")
+        open_folder_btn.setToolTip("Open AnimePahe folder in File Explorer")
         open_folder_btn.clicked.connect(self._on_open_animepahe_folder)
         repo_row.addWidget(open_folder_btn)
 
@@ -4413,7 +4424,7 @@ class SettingsDialog(QDialog):
         if not animepahe_launch_available(self._external_tools_cfg, ANIMEPAHE_CLI_EXE):
             QMessageBox.warning(
                 self,
-                "Repository Not Found",
+                "AnimePahe Not Found",
                 f"AnimePahe repository directory does not exist:\n{self._external_tools_cfg.animepahe_repo_path}",
             )
             return
@@ -4509,7 +4520,7 @@ class SettingsDialog(QDialog):
         if not animepahe_launch_available(self._external_tools_cfg, ANIMEPAHE_CLI_EXE):
             QMessageBox.warning(
                 self,
-                "Repository Not Found",
+                "AnimePahe Not Found",
                 f"AnimePahe repository directory does not exist:\n{self._external_tools_cfg.animepahe_repo_path}",
             )
             return
