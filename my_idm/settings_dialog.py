@@ -87,6 +87,8 @@ from my_idm.download_model import Col, _format_speed
 from my_idm.hotkey import LOCK_KEYS, LOCK_KEY_LABELS
 from my_idm.dialogs import AddQueueDialog
 from my_idm.external_tools import (
+    ANIMEPAHE_CLI_EXE,
+    animepahe_launch_available,
     describe_animepahe_schedule,
     launch_animepahe_cli,
     launch_animepahe_gui,
@@ -4406,8 +4408,9 @@ class SettingsDialog(QDialog):
 
     def _on_run_animepahe_cli_from_settings(self):
         self._external_tools_cfg.animepahe_repo_path = self._animepahe_repo_edit.text().strip()
-        repo = self._external_tools_cfg.get_effective_repo_path()
-        if not repo or not os.path.isdir(repo):
+        # A bundled executable beside a frozen My-IDM launches with no repo
+        # folder configured, so availability - not the repo path - is the gate.
+        if not animepahe_launch_available(self._external_tools_cfg, ANIMEPAHE_CLI_EXE):
             QMessageBox.warning(
                 self,
                 "Repository Not Found",
@@ -4502,8 +4505,8 @@ class SettingsDialog(QDialog):
         self._external_tools_cfg.animepahe_repo_path = self._animepahe_repo_edit.text().strip()
         self._external_tools_cfg.save()
 
-        repo = self._external_tools_cfg.get_effective_repo_path()
-        if not repo or not os.path.isdir(repo):
+        # Same gate as "Run CLI Now": a bundled exe needs no repo folder.
+        if not animepahe_launch_available(self._external_tools_cfg, ANIMEPAHE_CLI_EXE):
             QMessageBox.warning(
                 self,
                 "Repository Not Found",

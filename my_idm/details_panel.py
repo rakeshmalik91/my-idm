@@ -50,6 +50,8 @@ logger = logging.getLogger("my_idm.details_panel")
 from my_idm.database import DEFAULT_QUEUE_ID, DownloadEntry
 from my_idm.download_model import _format_eta, _format_speed, _format_time
 from my_idm.external_tools import (
+    ANIMEPAHE_GUI_EXE,
+    animepahe_launch_available,
     describe_animepahe_schedule,
     embedded_browser_supported,
     find_chrome_hwnd,
@@ -3891,8 +3893,7 @@ class DetailsPanel(QWidget):
 
     def _on_open_animepahe_gui_clicked(self):
         cfg = self._manager.external_tools_config
-        repo = cfg.get_effective_repo_path()
-        if not repo or not os.path.isdir(repo):
+        if not animepahe_launch_available(cfg, ANIMEPAHE_GUI_EXE):
             win = self.window()
             if win is not None and hasattr(win, "_on_open_external_tools_settings"):
                 res = QMessageBox.question(

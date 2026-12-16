@@ -9,10 +9,13 @@ name: Release
 # replaces any existing release for that tag.
 #
 # Each platform build bundles the latest published AnimePahe Downloader
-# build for that platform (downloaded from its GitHub releases, the same
-# resolution order as scripts/release.bat) under animepahe-downloader/
-# next to my-idm. If no such release asset exists yet, the build warns
-# and ships without the bundle instead of failing.
+# CLI release for that platform (downloaded from its GitHub releases, the
+# same resolution order as scripts/release.bat) under
+# animepahe-downloader/ next to my-idm, where external_tools launches the
+# frozen executable instead of `python animepahe_download.py`. The bundle
+# is required: run the animepahe-downloader Release workflow first - if
+# no asset matches, or the extracted bundle has no CLI executable, the
+# build fails rather than shipping a My-IDM that cannot launch it.
 #
 # Asset naming (Windows keeps the release.bat names for compatibility):
 #   my-idm-<ver>.zip | .msi                            (windows-latest)
@@ -190,25 +193,25 @@ jobs:
           pip install -r requirements.txt
           pip install -r packaging/requirements-build.txt
 
-      # Bundle the latest published AnimePahe Downloader build for this
-      # platform (best-effort: warn and ship without it if none exists yet.
-      # Run the animepahe-downloader Release workflow first for a bundle.)
-      - name: Download latest AnimePahe Downloader build (bundled)
+      # Bundle the latest published AnimePahe Downloader CLI release for
+      # this platform. Required (see header): a frozen My-IDM has no Python
+      # checkout to fall back to, so shipping without the bundle would ship
+      # a scraper launch that cannot work.
+      - name: Download latest AnimePahe Downloader CLI release (bundled)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           mkdir -p build/ap-latest/extracted
           case "$RUNNER_OS" in
-            Windows) pattern='animepahe-downloader-*.zip'; exe='animepahe-downloader.exe' ;;
+            Windows) pattern='animepahe-downloader-*-windows-x64.zip'; exe='animepahe-downloader.exe' ;;
             Linux)   pattern='animepahe-downloader-*-linux-x64.tar.gz'; exe='animepahe-downloader' ;;
             *)       pattern='animepahe-downloader-*-macos-arm64.tar.gz'; exe='animepahe-downloader' ;;
           esac
           if ! gh release download --repo rakeshmalik91/animepahe-downloader --pattern "$pattern" --dir build/ap-latest; then
-            echo "::warning::No AnimePahe Downloader release asset matching '$pattern' yet; building without the bundle."
-            echo "AP_STAGE=" >> "$GITHUB_ENV"
-            exit 0
+            echo "::error::No AnimePahe Downloader release asset matching '$pattern' in the latest rakeshmalik91/animepahe-downloader release. Run its Release workflow (Actions) first, then re-run this one."
+            exit 1
           fi
           shopt -s nullglob
           for f in build/ap-latest/*; do
@@ -219,13 +222,12 @@ jobs:
           done
           found="$(find build/ap-latest/extracted -maxdepth 3 -name "$exe" -type f | head -n 1 || true)"
           if [ -z "$found" ]; then
-            echo "::warning::Downloaded AnimePahe asset contains no $exe; building without the bundle."
-            echo "AP_STAGE=" >> "$GITHUB_ENV"
-            exit 0
+            echo "::error::Downloaded AnimePahe asset matching '$pattern' contains no $exe CLI executable; refusing to ship without it."
+            exit 1
           fi
           stage="$(dirname "$found")"
           echo "AP_STAGE=$GITHUB_WORKSPACE/$stage" >> "$GITHUB_ENV"
-          echo "Bundling AnimePahe stage: $stage"
+          echo "Bundling AnimePahe CLI stage: $stage"
 
       # --collect-data my_idm.resources is load-bearing: logo.ico/png and
       # check.svg are package data PyInstaller does not collect on its own;
@@ -291,6 +293,8 @@ jobs:
                   Copy-Item (Join-Path $env:AP_STAGE 'LICENSE.txt') (Join-Path $stageTop 'LICENSE-animepahe-downloader.txt')
               }
           }
+          $apExe = Join-Path $stageTop 'animepahe-downloader/animepahe-downloader.exe'
+          if (-not (Test-Path $apExe)) { throw "Bundled AnimePahe CLI executable missing from staged package: $apExe" }
           Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $stageTop 'LICENSE.txt')
           $zip = Join-Path $repo ("dist/my-idm-{0}.zip" -f $env:VERSION)
           Compress-Archive -Path $stageTop -CompressionLevel Optimal -DestinationPath $zip -Force
@@ -346,6 +350,7 @@ jobs:
           if [ -n "${AP_STAGE:-}" ]; then
             mkdir -p "$stageTop/animepahe-downloader"
             cp -r "$AP_STAGE"/. "$stageTop/animepahe-downloader/"
+            test -f "$stageTop/animepahe-downloader/animepahe-downloader"
           fi
           cp LICENSE "$stageTop/LICENSE.txt"
           cp packaging/linux/my-idm.desktop "$stageTop/"
@@ -372,6 +377,7 @@ jobs:
           if [ -n "${AP_STAGE:-}" ]; then
             mkdir -p "$deb/opt/my-idm/animepahe-downloader"
             cp -r "$AP_STAGE"/. "$deb/opt/my-idm/animepahe-downloader/"
+            test -f "$deb/opt/my-idm/animepahe-downloader/animepahe-downloader"
           fi
           printf '#!/bin/sh\nexec /opt/my-idm/my-idm "$@"\n' > "$deb/usr/bin/my-idm"
           chmod +x "$deb/usr/bin/my-idm"
@@ -412,6 +418,7 @@ jobs:
           if [ -n "${AP_STAGE:-}" ]; then
             mkdir -p "$stageTop/animepahe-downloader"
             cp -r "$AP_STAGE"/. "$stageTop/animepahe-downloader/"
+            test -f "$stageTop/animepahe-downloader/animepahe-downloader"
           fi
           cp LICENSE "$stageTop/LICENSE.txt"
           # PyInstaller's build-time bundle signature fails

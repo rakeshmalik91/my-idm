@@ -178,6 +178,31 @@ def _find_bundled_executable(repo: Optional[str], stem: str) -> Optional[Path]:
     return None
 
 
+def find_bundled_animepahe_executable(config: ExternalToolsConfig, stem: str) -> Optional[Path]:
+    """The executable the launchers would use for *stem*, or None to run Python.
+
+    Resolved from *config* alone (configured repo first, then the bundle
+    beside a frozen My-IDM) so UI callers can ask the same question the
+    launchers will answer, without duplicating the search order.
+    """
+    return _find_bundled_executable(config.get_effective_repo_path(), stem)
+
+
+def animepahe_launch_available(config: ExternalToolsConfig, stem: str) -> bool:
+    """True when a launch for *stem* can proceed.
+
+    A repo folder is enough (the Python fallback inside the launchers
+    validates the entry point), and so is a resolvable executable - which
+    is the only case that exists in a frozen install with no configured
+    repo. UI gates must use this instead of testing the repo path alone,
+    or they reject a bundled install before the launcher ever runs.
+    """
+    repo = config.get_effective_repo_path()
+    if repo and os.path.isdir(repo):
+        return True
+    return _find_bundled_executable(repo, stem) is not None
+
+
 def get_child_pids(parent_pid: int) -> set[int]:
     """Recursively retrieves all child process PIDs spawned by parent_pid on Windows."""
     child_pids: set[int] = set()

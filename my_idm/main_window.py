@@ -110,7 +110,12 @@ from my_idm.settings_dialog import (
     TAB_SCHEDULER,
     SettingsDialog,
 )
-from my_idm.external_tools import launch_animepahe_gui
+from my_idm.external_tools import (
+    ANIMEPAHE_CLI_EXE,
+    ANIMEPAHE_GUI_EXE,
+    animepahe_launch_available,
+    launch_animepahe_gui,
+)
 from my_idm.styles import Colors
 from my_idm.utils import create_color_swatch_icon
 from my_idm import fonts
@@ -4541,8 +4546,9 @@ class MainWindow(QMainWindow):
 
     def _on_launch_animepahe_gui(self):
         cfg = self._manager.external_tools_config
-        repo = cfg.get_effective_repo_path()
-        if not repo or not os.path.isdir(repo):
+        # A bundled GUI executable (Windows releases) launches with no repo
+        # folder configured; only prompt to configure when neither exists.
+        if not animepahe_launch_available(cfg, ANIMEPAHE_GUI_EXE):
             res = QMessageBox.question(
                 self,
                 "AnimePahe Not Configured",
@@ -4562,8 +4568,7 @@ class MainWindow(QMainWindow):
 
     def _on_start_animepahe_cli(self):
         cfg = self._manager.external_tools_config
-        repo = cfg.get_effective_repo_path()
-        if not repo or not os.path.isdir(repo):
+        if not animepahe_launch_available(cfg, ANIMEPAHE_CLI_EXE):
             res = QMessageBox.question(
                 self,
                 "AnimePahe Not Configured",

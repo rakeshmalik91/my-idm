@@ -805,6 +805,25 @@ class TestSettingsDialogAnimePaheEnhancements(unittest.TestCase):
         dialog._save_path_edit.setText(str(self.save_dir))
         return dialog
 
+    def test_run_cli_now_proceeds_on_bundled_exe_without_a_repo(self):
+        """Frozen install, no repo folder: the bundled exe is the launch path.
+
+        The gate used to reject this before the launcher ran, even though
+        launch_animepahe_cli handles the bundle-only case itself.
+        """
+        from PySide6.QtWidgets import QMessageBox
+
+        cfg = ExternalToolsConfig(animepahe_repo_path=str(self.repo_dir / "gone"))
+        dialog = self._make_dialog(cfg, initial_tab=5)
+        dialog._animepahe_repo_edit.setText(str(self.repo_dir / "gone"))
+        with patch("my_idm.settings_dialog.animepahe_launch_available", return_value=True), \
+             patch("my_idm.settings_dialog.launch_animepahe_cli",
+                   return_value=(True, "Started", MagicMock())) as mock_launch, \
+             patch.object(QMessageBox, "warning") as mock_warn:
+            dialog._on_run_animepahe_cli_from_settings()
+        mock_launch.assert_called_once()
+        mock_warn.assert_not_called()
+
     def test_url_normalization_and_validation(self):
         from PySide6.QtWidgets import QMessageBox
 

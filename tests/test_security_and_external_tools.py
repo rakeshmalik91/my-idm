@@ -1267,6 +1267,46 @@ class TestAnimePaheArgumentAssembly(unittest.TestCase):
         self.assertTrue(cmd[0].endswith(exe_name), cmd)
         self.assertEqual(popen.call_args.kwargs["cwd"], str(bundle))
 
+    def test_launch_available_via_bundled_exe_when_no_repo_exists(self):
+        """UI gates ask animepahe_launch_available, not "does the repo exist".
+
+        A frozen install with no configured repo must still be launchable
+        from the UI when the bundled executable sits beside my-idm - the
+        launchers already handle that case, so the gates must not reject
+        it first.
+        """
+        bundle = Path(self._tmp.name) / "install" / "animepahe-downloader"
+        bundle.mkdir(parents=True)
+        exe_name = external_tools._exe_name(external_tools.ANIMEPAHE_CLI_EXE)
+        (bundle / exe_name).write_text("# stub exe\n")
+        self.config.animepahe_repo_path = ""
+        with patch.object(ExternalToolsConfig, "get_effective_repo_path", return_value=""), \
+             patch.object(external_tools, "_bundled_animepahe_dir", return_value=bundle):
+            self.assertTrue(
+                external_tools.animepahe_launch_available(
+                    self.config, external_tools.ANIMEPAHE_CLI_EXE
+                )
+            )
+            self.assertEqual(
+                external_tools.find_bundled_animepahe_executable(
+                    self.config, external_tools.ANIMEPAHE_CLI_EXE
+                ),
+                bundle / exe_name,
+            )
+
+    def test_launch_unavailable_when_no_repo_and_no_bundled_exe(self):
+        self.config.animepahe_repo_path = str(self.repo / "gone")
+        self.assertFalse(
+            external_tools.animepahe_launch_available(
+                self.config, external_tools.ANIMEPAHE_CLI_EXE
+            )
+        )
+        self.assertIsNone(
+            external_tools.find_bundled_animepahe_executable(
+                self.config, external_tools.ANIMEPAHE_CLI_EXE
+            )
+        )
+
     def test_a_repo_without_the_script_is_rejected(self):
         (self.repo / "animepahe_download.py").unlink()
         ok, message, proc = external_tools.launch_animepahe_cli(self.config)
