@@ -421,15 +421,26 @@ jobs:
             test -f "$stageTop/animepahe-downloader/animepahe-downloader"
           fi
           cp LICENSE "$stageTop/LICENSE.txt"
-          # PyInstaller's build-time bundle signature fails
-          # `codesign --verify` on its own dist-info-laden bundles, and
-          # re-signing --deep corrupts the sealed resources further. For
-          # this ad-hoc (non-notarized) distribution the usable state is
-          # unsigned + quarantine-stripped: macOS then shows the standard
-          # right-click -> Open prompt instead of "app is damaged".
-          codesign --remove-signature "$app" || true
+          # PyInstaller's build-time ad-hoc signature fails
+          # `codesign --verify` on its own bundles: the .dist-info metadata
+          # dirs it collects under Contents/Frameworks are sealed resources
+          # the signature does not cover, so --deep re-signing over them
+          # just seals the mismatch in. Nothing at runtime reads those
+          # dirs (package versions here are module constants), so drop
+          # them and ad-hoc sign the bundle properly - then Gatekeeper can
+          # validate it instead of reporting a damaged/unsigned app. If
+          # the result still does not verify, fall back to the previous
+          # usable state: signature stripped + quarantine removed
+          # (right-click -> Open), which never hard-blocks as "damaged".
+          find "$app" -name '*.dist-info' -type d -prune -exec rm -rf {} + || true
+          if codesign --force --deep --sign - --timestamp=none "$app" 2>/dev/null \
+             && codesign --verify --deep --strict "$app" 2>/dev/null; then
+            echo "macOS bundle ad-hoc signed and verified. Not notarized: a downloaded copy may still need right-click -> Open on first launch (or: xattr -cr <app>)."
+          else
+            echo "::warning::ad-hoc signing did not verify; falling back to unsigned + quarantine-stripped bundle (right-click -> Open required)"
+            codesign --remove-signature "$app" || true
+          fi
           xattr -cr "$app" || true
-          echo "::warning::macOS bundle is unsigned (ad-hoc distribution); first launch needs right-click -> Open (or: xattr -cr <app>)"
           tar -czf "dist/${base}.tar.gz" -C "$stageTop" .
           ln -s /Applications "$stageTop/Applications"
           hdiutil create -volname "My-IDM" -srcfolder "$stageTop" -ov -format UDZO "dist/${base}.dmg"
