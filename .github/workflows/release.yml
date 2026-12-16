@@ -506,12 +506,16 @@ jobs:
         run: |
           set -euo pipefail
           title="my-idm-${VERSION}"
-          # Delete any existing published or draft release for this tag so the new release cleanly replaces it.
-          ids="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | \
-            TAG="$TAG" python3 -c 'import json,os,sys; t=os.environ["TAG"]; print("\n".join(str(r["id"]) for r in json.load(sys.stdin) if r.get("tag_name")==t))')"
-          for id in $ids; do
-            echo "Deleting existing release id=${id} for tag '${TAG}'..."
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${id}"
+          # Replace any existing release (published or draft) for this tag:
+          # a same-day re-run must cleanly replace the earlier release
+          # instead of failing on `gh release create`. Delete by tag (gh
+          # resolves drafts too) and loop in case more than one exists.
+          for attempt in 1 2 3; do
+            if gh release delete "$TAG" --yes --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
+              echo "Deleted existing release for tag '${TAG}' (attempt $attempt)."
+            else
+              break
+            fi
           done
           args=(--title "$title" --generate-notes)
           if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
