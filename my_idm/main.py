@@ -17,6 +17,7 @@ from my_idm.main_window import MainWindow
 from my_idm.manager import DownloadManager
 from my_idm.paths import backlog_path, ensure_data_dir, logs_dir
 from my_idm.styles import DARK_STYLESHEET
+from my_idm import get_app_version
 
 
 DEFAULT_BACKLOG = backlog_path()
@@ -118,7 +119,7 @@ def main():
     log_file = setup_logging(args.verbose)
 
     log = logging.getLogger("my_idm")
-    log.info("Starting My-IDM v1.0.0")
+    log.info("Starting My-IDM v%s", get_app_version())
     log.info("Log file: %s", log_file)
 
     # Windows taskbar icon integration
@@ -133,7 +134,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("My-IDM")
     app.setApplicationDisplayName("My-IDM")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion(get_app_version())
     # Associate the process with our .desktop entry.
     #
     # Without this, Qt derives WM_CLASS from the application name alone and the desktop entry's

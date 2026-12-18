@@ -18,9 +18,11 @@ from my_idm.resources import LOGO_PNG, get_app_logo_pixmap
 from my_idm.styles import Colors
 from my_idm import fonts
 
+from my_idm import get_app_version
+
 SPLASH_WIDTH = 500
 SPLASH_HEIGHT = 270
-APP_VERSION = "v1.0.0"
+APP_VERSION = f"v{get_app_version()}"
 
 
 class IDMSplashScreen(QSplashScreen):

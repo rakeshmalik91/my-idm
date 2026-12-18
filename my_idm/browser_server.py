@@ -12,6 +12,7 @@ from aiohttp import web
 
 from my_idm.config import BrowserIntegrationConfig
 from my_idm.http_probe import html_is_a_file, probe_url
+from my_idm import get_app_version
 
 if TYPE_CHECKING:
     from my_idm.manager import DownloadManager
@@ -102,7 +103,7 @@ class BrowserServer:
         data = {
             "status": "ok",
             "app": "My-IDM",
-            "version": "1.0.0",
+            "version": get_app_version(),
             "active_downloads": active_count,
         }
         return web.json_response(data, headers=self._cors_headers())

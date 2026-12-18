@@ -93,6 +93,7 @@ from my_idm.hotkey import (
 from my_idm.manager import DownloadManager
 from my_idm.torrent_sources import local_torrent_paths_from_mime
 from my_idm.resources import apply_app_icon, get_app_icon, get_app_logo_pixmap
+from my_idm import get_app_version
 from my_idm.network import NetworkConfig, is_vpn_adapter_name
 from my_idm.network_dialog import NetworkSettingsDialog
 from my_idm.security import SecurityConfig
@@ -3468,9 +3469,10 @@ class MainWindow(QMainWindow):
         logo_pm = get_app_logo_pixmap(72)
         if not logo_pm.isNull():
             dlg.setIconPixmap(logo_pm)
+        version = get_app_version()
         dlg.setText("<h3>My-IDM — Download Manager</h3>")
         dlg.setInformativeText(
-            "<p><b>Version 1.0.0</b></p>"
+            f"<p><b>Version {version}</b></p>"
             "<p>A high-speed download manager featuring multi-segment parallel HTTP "
             "downloading, full BitTorrent swarm engine, Tor & VPN Kill Switch privacy protection, Youtube & AnimePahe scrapers "
             "and automated virus & malware inspection.</p>"

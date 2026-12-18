@@ -125,6 +125,7 @@ python -m pip install -q -r requirements.txt -r packaging\requirements-build.txt
 
 REM --- version info ----------------------------------------------------------------
 python packaging\make_version_info.py --product my-idm --date %REL_DATE% --out %BUILD_DIR%\ver-myidm.txt || goto :fail
+python packaging\update_version.py --date %REL_DATE% --file my_idm\__init__.py || goto :fail
 
 REM --- compile -----------------------------------------------------------------------
 REM --collect-data my_idm.resources is load-bearing: logo.ico/png and
